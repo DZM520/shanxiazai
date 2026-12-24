@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Read version (single source: version.py)
+      - name: Read version from version.py
         shell: pwsh
         run: |
           $line = Select-String -Path "version.py" -Pattern '^VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
