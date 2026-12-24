@@ -337,11 +337,12 @@ def run_window(url: str) -> int:
     if server.get_settings().get("minimize_to_tray"):
         tray_icon = _start_tray(window)
 
+    safe_url = url.split("?", 1)[0]
     started = False
     last_exc = None
     for gui in ("edgechromium", "mshtml"):
         try:
-            log(f"启动桌面窗口 gui={gui} url={url}")
+            log(f"启动桌面窗口 gui={gui} base={safe_url}")
             webview.start(gui=gui, icon=_icon_path() or None, debug=os.environ.get("SXD_DEBUG") == "1")
             started = True
             break
