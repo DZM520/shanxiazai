@@ -3,162 +3,179 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <title>闪下载 · 本地视频下载器</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <style>
 :root{
-  --bg:#07090f; --bg2:#0b0f18; --panel:rgba(18,23,36,.86);
-  --line:rgba(255,255,255,.075); --line2:rgba(255,255,255,.14);
-  --text:#f3f6fc; --muted:#98a3b8; --dim:#667086;
-  --accent:#fe2c55; --accent2:#25f4ee; --orange:#ff7a59;
-  --grad:linear-gradient(100deg,#ff4d6d 10%,#ff8f6b 48%,#25f4ee 110%);
-  --grad-btn:linear-gradient(120deg,#fe2c55 0%,#ff4f6d 55%,#ff7a59 100%);
-  --ok:#34d399; --warn:#fbbf24; --err:#fb7185;
-  --radius:20px;
-  --shadow:0 24px 60px rgba(0,0,0,.42);
+  --bg:#f4f2ed; --sidebar:#fbfaf7; --panel:#ffffff;
+  --ink:#1d1c1a; --text:#282521; --muted:#6f6a62; --dim:#9b958b;
+  --line:#e9e5dd; --line2:#dcd7cd; --line-strong:#c9c3b7;
+  --accent:#de4a3f; --accent-hover:#c63b31; --accent-soft:#fcf0ee; --accent-line:rgba(222,74,63,.36);
+  --ok:#2f8f63; --ok-soft:#eaf6f0; --warn:#a86d12; --warn-soft:#fcf4e4;
+  --err:#c5413d; --err-soft:#fbeceb; --blue:#3c6ea8; --blue-soft:#edf3fa;
+  --radius:18px; --radius-sm:12px;
+  --shadow-sm:0 1px 2px rgba(32,26,18,.04), 0 2px 10px rgba(32,26,18,.035);
+  --shadow-md:0 1px 2px rgba(32,26,18,.04), 0 16px 38px rgba(32,26,18,.07);
+  --shadow-lg:0 30px 84px rgba(24,20,14,.22);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
+html{scroll-behavior:smooth}
 body{
   min-height:100vh; background:var(--bg); color:var(--text);
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  font-size:14px; line-height:1.5; overflow-x:hidden;
-  -webkit-font-smoothing:antialiased;
+  font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+  font-size:14px; line-height:1.55; overflow-x:hidden;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
 }
-button,input,select{font-family:inherit}
-button{cursor:pointer}
-a{color:inherit}
-.hidden{display:none !important}
-.aurora{
-  position:fixed; inset:0; z-index:-1; pointer-events:none;
+body::before{
+  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
   background:
-    radial-gradient(900px 520px at 8% -12%, rgba(254,44,85,.22), transparent 62%),
-    radial-gradient(820px 520px at 98% 6%, rgba(37,244,238,.12), transparent 62%),
-    radial-gradient(700px 420px at 50% 112%, rgba(254,44,85,.09), transparent 62%),
+    radial-gradient(840px 500px at 94% -10%, rgba(222,74,63,.085), transparent 64%),
+    radial-gradient(760px 460px at 4% 112%, rgba(77,124,108,.065), transparent 62%),
     var(--bg);
 }
-.aurora::after{
-  content:""; position:absolute; inset:0; opacity:.5;
-  background-image:linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
-  background-size:56px 56px;
-  -webkit-mask-image:radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 80%);
-  mask-image:radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 80%);
-}
+button,input,select,textarea{font-family:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.hidden{display:none !important}
 
-/* ---------- 顶栏 ---------- */
-.topbar{
-  position:sticky; top:0; z-index:30; display:flex; align-items:center; justify-content:space-between;
-  padding:14px 26px; background:rgba(7,9,15,.72); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
-  border-bottom:1px solid var(--line);
+/* ---------- 应用框架与侧栏 ---------- */
+.shell{display:grid; grid-template-columns:232px minmax(0,1fr); min-height:100vh}
+.sidebar{
+  position:sticky; top:0; height:100vh; z-index:40; display:flex; flex-direction:column;
+  padding:24px 16px 20px; background:var(--sidebar); border-right:1px solid var(--line);
 }
-.brand{display:flex; align-items:center; gap:10px; font-weight:800; font-size:17px; letter-spacing:.01em}
+.brand{display:flex; align-items:center; gap:11px; padding:2px 8px 0; min-width:0}
 .brand-logo{
-  width:36px; height:36px; border-radius:11px; display:block; overflow:hidden; flex:none;
-  box-shadow:0 8px 20px rgba(254,44,85,.32), 0 0 0 1px rgba(255,255,255,.08);
+  width:42px; height:42px; border-radius:13px; overflow:hidden; flex:none; display:block; background:#fff;
+  box-shadow:0 6px 16px rgba(222,74,63,.18), 0 0 0 1px rgba(29,28,26,.06);
 }
-.brand-logo img{width:100%; height:100%; display:block; object-fit:cover}
+.brand-logo img{width:100%; height:100%; object-fit:cover; display:block}
+.brand-text{display:flex; align-items:baseline; gap:7px; min-width:0}
+.brand-text strong{font-size:17px; font-weight:750; letter-spacing:-.015em; color:var(--ink); white-space:nowrap}
 .ver{
-  font-size:11px; font-weight:700; padding:2px 7px; border-radius:999px; color:#ffb3c0;
-  background:rgba(254,44,85,.14); border:1px solid rgba(254,44,85,.3); letter-spacing:.02em;
+  font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px; color:var(--muted);
+  background:#efede7; border:1px solid var(--line); letter-spacing:.01em; white-space:nowrap;
 }
-.top-actions{display:flex; align-items:center; gap:8px}
-.ghost-btn{
-  display:inline-flex; align-items:center; gap:7px; padding:8px 13px; border-radius:11px;
-  background:rgba(255,255,255,.045); border:1px solid var(--line); color:#dfe5f2;
-  font-size:13px; font-weight:600; transition:all .16s;
+.side-label{margin:26px 10px 8px; font-size:11px; font-weight:650; color:var(--dim); letter-spacing:.09em}
+.nav{display:flex; flex-direction:column; gap:3px}
+.nav-item{
+  position:relative; display:flex; align-items:center; gap:10px; width:100%; padding:10px 11px;
+  border-radius:11px; border:1px solid transparent; background:transparent; color:#514d46;
+  font-size:13.5px; font-weight:600; text-align:left; transition:background .15s, color .15s, border-color .15s, box-shadow .15s;
 }
-.ghost-btn:hover{background:rgba(255,255,255,.09); border-color:var(--line2)}
-.ghost-btn svg{width:16px; height:16px; opacity:.85}
-.icon-ghost{
-  width:36px; height:36px; display:grid; place-items:center; border-radius:11px;
-  background:rgba(255,255,255,.045); border:1px solid var(--line); color:#cfd6e6; transition:all .16s;
-}
-.icon-ghost:hover{background:rgba(255,255,255,.09); border-color:var(--line2); transform:rotate(18deg)}
-.icon-ghost svg{width:17px; height:17px}
+.nav-item:hover{background:#f1efe9; color:var(--ink)}
+.nav-item.active{background:var(--ink); color:#fff; box-shadow:0 7px 16px rgba(29,28,26,.18)}
+.nav-ico{width:18px; height:18px; flex:none; display:grid; place-items:center; opacity:.72}
+.nav-ico svg{width:18px; height:18px}
+.nav-item.active .nav-ico{opacity:1}
+.nav-item .badge{margin-left:auto}
 .badge{
   min-width:18px; height:18px; padding:0 5px; border-radius:999px; display:inline-grid; place-items:center;
-  background:var(--grad-btn); color:#fff; font-size:11px; font-weight:800; line-height:1;
+  background:var(--accent); color:#fff; font-size:11px; font-weight:750; line-height:1;
 }
+.nav-item.active .badge{background:#fff; color:var(--ink)}
 .badge.pulse{animation:pulse 1.4s ease-in-out infinite}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(254,44,85,.5)} 50%{box-shadow:0 0 0 6px rgba(254,44,85,0)}}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(222,74,63,.45)} 50%{box-shadow:0 0 0 6px rgba(222,74,63,0)}}
+.side-spacer{flex:1}
+.side-foot{padding:14px 9px 0; border-top:1px solid var(--line)}
+.status-line{display:flex; align-items:center; gap:7px; color:#4c6352; font-size:12px; font-weight:650}
+.status-dot{width:7px; height:7px; border-radius:50%; background:#3c9d70; box-shadow:0 0 0 4px rgba(60,157,112,.13)}
+.side-foot p{margin:8px 0 0; color:var(--dim); font-size:11.5px; line-height:1.7}
+.workspace{min-width:0}
+main{max-width:1040px; margin:0 auto; padding:40px 42px 64px}
 
-/* ---------- 主体 ---------- */
-main{max-width:1040px; margin:0 auto; padding:0 22px 46px}
-.hero{padding:54px 0 26px; text-align:center}
+/* ---------- 首屏与搜索 ---------- */
+.hero{padding:0}
 .eyebrow{
-  display:inline-flex; align-items:center; gap:8px; padding:6px 13px; border-radius:999px;
-  background:rgba(255,255,255,.04); border:1px solid var(--line); color:#b9c2d6; font-size:12.5px; letter-spacing:.02em;
+  display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px;
+  background:#fff; border:1px solid var(--line); color:#645f57; font-size:12.5px; font-weight:500;
+  box-shadow:var(--shadow-sm);
 }
-.eyebrow .dot{width:7px; height:7px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 4px rgba(52,211,153,.16)}
+.eyebrow .dot{width:7px; height:7px; border-radius:50%; background:#3c9d70; box-shadow:0 0 0 4px rgba(60,157,112,.13)}
 .hero h1{
-  margin:20px 0 0; font-size:clamp(32px,5vw,52px); font-weight:800; letter-spacing:-.025em; line-height:1.12;
+  margin:16px 0 0; font-size:clamp(30px,3.6vw,42px); font-weight:750; letter-spacing:-.035em;
+  line-height:1.2; color:var(--ink);
 }
-.hero h1 .grad{background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent}
-.hero .sub{margin:15px auto 0; max-width:600px; color:var(--muted); font-size:15px}
+.hero h1 .grad{color:var(--accent); background:none; -webkit-text-fill-color:currentColor}
+.hero .sub{margin:12px 0 0; max-width:630px; color:var(--muted); font-size:15px; line-height:1.7}
 .search-box{
-  margin:28px auto 0; max-width:840px; display:flex; align-items:center; gap:8px;
-  padding:9px 10px 9px 16px; background:rgba(16,21,33,.92); border:1px solid var(--line2);
-  border-radius:18px; box-shadow:0 18px 50px rgba(0,0,0,.36); transition:border-color .2s, box-shadow .2s;
+  margin-top:24px; display:flex; flex-direction:column; align-items:stretch; gap:0;
+  padding:6px; background:var(--panel); border:1px solid var(--line2); border-radius:20px;
+  box-shadow:var(--shadow-md); transition:border-color .2s, box-shadow .2s;
 }
-.search-box:focus-within{border-color:rgba(254,44,85,.62); box-shadow:0 0 0 4px rgba(254,44,85,.12), 0 18px 50px rgba(0,0,0,.42)}
-.search-ic{width:19px; height:19px; color:var(--dim); flex:none; display:grid; place-items:center}
-.search-ic svg{width:19px; height:19px}
+.search-box:focus-within{border-color:rgba(222,74,63,.55); box-shadow:0 0 0 4px rgba(222,74,63,.09), var(--shadow-md)}
+.search-main{display:flex; align-items:flex-start; gap:10px; padding:12px 10px 8px 14px}
+.search-ic{width:22px; height:22px; margin-top:6px; color:#a9a298; flex:none; display:grid; place-items:center}
+.search-ic svg{width:20px; height:20px}
 #urlInput{
-  flex:1; min-width:0; background:transparent; border:none; outline:none; color:var(--text);
-  font-size:15px; padding:8px 4px;
+  flex:1; min-width:0; width:100%; display:block; resize:none; overflow-y:auto; max-height:120px;
+  padding:4px 2px; border:none; outline:none; background:transparent; color:var(--ink);
+  font-size:15.5px; line-height:1.6; font-family:inherit;
 }
-#urlInput::placeholder{color:#5d677d}
-.mini-btn{
-  flex:none; padding:8px 12px; border-radius:10px; background:rgba(255,255,255,.055);
-  border:1px solid var(--line); color:#cfd7e8; font-size:12.5px; font-weight:600; transition:all .15s;
-}
-.mini-btn:hover{background:rgba(255,255,255,.1); border-color:var(--line2)}
+#urlInput::placeholder{color:#a8a198}
 .icon-clear{
-  flex:none; width:28px; height:28px; border-radius:50%; border:none; background:rgba(255,255,255,.07);
-  color:#aab4c8; font-size:16px; line-height:1; display:grid; place-items:center;
+  flex:none; width:28px; height:28px; margin-top:3px; border-radius:50%; border:none;
+  background:#f1efe9; color:#787168; font-size:17px; line-height:1; display:grid; place-items:center;
 }
-.icon-clear:hover{background:rgba(255,255,255,.14); color:#fff}
+.icon-clear:hover{background:#e8e4dc; color:var(--ink)}
+.search-foot{
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  margin-top:2px; padding:9px 8px 7px 13px; border-top:1px solid #f1eee8;
+}
+.chips{display:flex; flex-wrap:wrap; gap:6px 13px; align-items:center; justify-content:flex-start; margin:0}
+.chip{
+  display:inline-flex; align-items:center; gap:6px; padding:0; border:none; border-radius:0;
+  background:none; color:var(--muted); font-size:12px; white-space:nowrap;
+}
+.chip::before{content:""; width:4px; height:4px; border-radius:50%; background:var(--accent); opacity:.75; margin:0}
+.search-actions{display:flex; align-items:center; gap:8px; margin-left:auto}
+.mini-btn{
+  flex:none; padding:8px 13px; border-radius:10px; background:#f3f0ea; border:1px solid var(--line);
+  color:#514d46; font-size:12.5px; font-weight:600; transition:background .15s, border-color .15s, color .15s;
+}
+.mini-btn:hover{background:#eae7df; border-color:var(--line-strong); color:var(--ink)}
 .primary-btn{
   flex:none; display:inline-flex; align-items:center; justify-content:center; gap:7px;
-  padding:12px 22px; border:none; border-radius:12px; background:var(--grad-btn); color:#fff;
-  font-size:14.5px; font-weight:700; letter-spacing:.01em; box-shadow:0 8px 24px rgba(254,44,85,.32);
-  transition:transform .15s, filter .15s, opacity .15s;
+  padding:11px 19px; border:none; border-radius:11px; background:var(--ink); color:#fff;
+  font-size:14px; font-weight:650; letter-spacing:.01em; box-shadow:0 7px 18px rgba(29,28,26,.16);
+  transition:transform .15s, background .15s, box-shadow .15s, opacity .15s;
 }
-.primary-btn:hover{transform:translateY(-1px); filter:brightness(1.07)}
-.primary-btn:active{transform:scale(.98)}
-.primary-btn:disabled{opacity:.55; cursor:not-allowed; transform:none; filter:none}
-.primary-btn.big{padding:13px 26px; font-size:15px}
-.primary-btn .hint{font-size:12.5px; font-weight:500; opacity:.88; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.chips{display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:16px}
-.chip{
-  font-size:12px; color:#9aa6bc; background:rgba(255,255,255,.035); border:1px solid var(--line);
-  padding:5px 11px; border-radius:999px;
-}
-.chip::before{content:"✦"; margin-right:5px; color:#ff7d94; font-size:10px}
+.primary-btn:hover{background:#000; transform:translateY(-1px)}
+.primary-btn:active{transform:translateY(0) scale(.985)}
+.primary-btn:disabled{opacity:.45; cursor:not-allowed; transform:none; box-shadow:none}
+.primary-btn.big{padding:13px 24px; font-size:14.5px}
+.primary-btn .hint{font-size:12px; font-weight:500; opacity:.72; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.search-actions .primary-btn{background:var(--accent); box-shadow:0 8px 20px rgba(222,74,63,.22)}
+.search-actions .primary-btn:hover{background:var(--accent-hover)}
 
 /* ---------- 历史记录 ---------- */
-.history{margin:6px auto 0; max-width:840px; display:flex; align-items:center; gap:8px; flex-wrap:wrap}
-.history-label{font-size:12px; color:var(--dim); flex:none}
+.history{margin:14px 4px 0; max-width:none; display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.history-label{font-size:12px; color:var(--dim); flex:none; margin-right:2px}
 .hist-chip{
-  max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 11px;
-  border-radius:999px; background:rgba(255,255,255,.04); border:1px solid var(--line);
-  color:#b9c3d8; font-size:12px; transition:all .15s;
+  max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 11px;
+  border-radius:999px; background:#fff; border:1px solid var(--line); color:#615c54; font-size:12px;
+  box-shadow:var(--shadow-sm); transition:border-color .15s, color .15s, transform .15s;
 }
-.hist-chip:hover{background:rgba(255,255,255,.09); color:#fff; border-color:var(--line2)}
-.hist-clear{border:none; background:none; color:var(--dim); font-size:12px; text-decoration:underline; padding:4px}
-.hist-clear:hover{color:#cbd5e6}
+.hist-chip:hover{border-color:var(--line-strong); color:var(--ink); transform:translateY(-1px)}
+.hist-clear{border:none; background:none; color:var(--dim); font-size:12px; text-decoration:underline; text-underline-offset:2px; padding:4px}
+.hist-clear:hover{color:var(--ink)}
 
-/* ---------- 错误 & 加载 ---------- */
+/* ---------- 错误与加载 ---------- */
 .error-box{
-  margin:22px auto 0; max-width:840px; display:flex; align-items:flex-start; gap:10px;
-  padding:13px 16px; border-radius:14px; background:rgba(251,113,133,.1);
-  border:1px solid rgba(251,113,133,.32); color:#ffc2cb; font-size:13.5px; line-height:1.6;
+  margin:22px 0 0; max-width:none; display:flex; align-items:flex-start; gap:10px;
+  padding:13px 16px; border-radius:14px; background:var(--err-soft);
+  border:1px solid rgba(197,65,61,.24); color:#8f2f2b; font-size:13.5px; line-height:1.6;
 }
-.error-box svg{width:18px; height:18px; flex:none; margin-top:1px; color:#fb7185}
-.loading{margin:24px auto 0; max-width:840px}
-.skel-panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:22px; display:grid; grid-template-columns:280px 1fr; gap:22px}
-.skel{background:linear-gradient(90deg, rgba(255,255,255,.05) 25%, rgba(255,255,255,.105) 37%, rgba(255,255,255,.05) 63%); background-size:400% 100%; animation:shimmer 1.4s ease infinite; border-radius:10px}
+.error-box svg{width:18px; height:18px; flex:none; margin-top:1px; color:var(--err)}
+.loading{margin:24px 0 0; max-width:none}
+.skel-panel{
+  background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:22px;
+  display:grid; grid-template-columns:300px 1fr; gap:24px; box-shadow:var(--shadow-sm);
+}
+.skel{background:linear-gradient(90deg,#f0ede7 25%,#f8f6f2 37%,#f0ede7 63%); background-size:400% 100%; animation:shimmer 1.4s ease infinite; border-radius:10px}
 @keyframes shimmer{0%{background-position:100% 0} 100%{background-position:-100% 0}}
 .skel-cover{aspect-ratio:16/9; border-radius:14px}
 .skel-lines{display:flex; flex-direction:column; gap:12px; justify-content:center}
@@ -166,309 +183,374 @@ main{max-width:1040px; margin:0 auto; padding:0 22px 46px}
 .skel-t2{height:14px; width:46%}
 .skel-t3{height:34px; width:100%; margin-top:8px; border-radius:12px}
 .loading-tip{margin-top:12px; text-align:center; color:var(--muted); font-size:13px}
-.loading-tip .spinner{display:inline-block; width:13px; height:13px; border:2px solid rgba(255,255,255,.25); border-top-color:#ff5c7c; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; margin-right:6px}
+.loading-tip .spinner{display:inline-block; width:13px; height:13px; border:2px solid #e3ded5; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; margin-right:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
+.loading-actions{margin-top:10px; text-align:center}
 
 /* ---------- 面板通用 ---------- */
 .panel{
-  margin-top:22px; background:linear-gradient(180deg, rgba(21,26,41,.9), rgba(14,18,29,.9));
-  border:1px solid var(--line); border-radius:var(--radius); padding:22px; box-shadow:var(--shadow);
-  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
-  animation:rise .28s ease both;
+  margin-top:24px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+  padding:24px; box-shadow:var(--shadow-md); animation:rise .28s ease both;
 }
-@keyframes rise{from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:none}}
+@keyframes rise{from{opacity:0; transform:translateY(9px)} to{opacity:1; transform:none}}
+@keyframes fade{from{opacity:0; transform:translateY(4px)} to{opacity:1; transform:none}}
 
 /* ---------- 视频结果 ---------- */
-.result-head{display:grid; grid-template-columns:320px 1fr; gap:22px; align-items:start}
+.result-head{display:grid; grid-template-columns:minmax(250px,320px) minmax(0,1fr); gap:24px; align-items:start}
 .cover-wrap{
   position:relative; aspect-ratio:16/9; border-radius:14px; overflow:hidden; border:1px solid var(--line);
-  background:linear-gradient(135deg,#1a2236,#0c111d); display:grid; place-items:center;
+  background:#efede7; display:grid; place-items:center; box-shadow:0 12px 26px rgba(32,26,18,.1);
 }
 .cover-wrap img{width:100%; height:100%; object-fit:cover; display:block}
-.cover-fallback{position:absolute; inset:0; display:none; place-items:center; color:#3b4660}
+.cover-fallback{position:absolute; inset:0; display:none; place-items:center; color:#b5afa5}
 .cover-wrap.noimg .cover-fallback{display:grid}
 .cover-wrap.noimg img{display:none}
 .cover-fallback svg{width:52px; height:52px}
 .badge-duration{
-  position:absolute; right:8px; bottom:8px; padding:3px 7px; border-radius:7px; background:rgba(0,0,0,.75);
+  position:absolute; right:9px; bottom:9px; padding:3px 8px; border-radius:7px; background:rgba(22,20,17,.78);
   color:#fff; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; backdrop-filter:blur(6px);
 }
 .badge-platform{
-  position:absolute; left:8px; top:8px; padding:4px 9px; border-radius:999px; font-size:11.5px; font-weight:700; color:#fff;
-  background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(6px);
+  position:absolute; left:9px; top:9px; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:650;
+  color:var(--ink); background:rgba(255,255,255,.92); border:1px solid rgba(0,0,0,.06); backdrop-filter:blur(6px);
 }
 .meta{min-width:0}
 .meta-top{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
 .platform-pill{
   display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px;
-  background:rgba(254,44,85,.14); border:1px solid rgba(254,44,85,.32); color:#ffb1bf; font-size:11.5px; font-weight:700;
+  background:var(--accent-soft); border:1px solid rgba(222,74,63,.22); color:#b13830; font-size:11.5px; font-weight:650;
 }
 .meta-date{color:var(--dim); font-size:12.5px}
 .meta h2{
-  margin:11px 0 8px; font-size:21px; line-height:1.42; font-weight:700; letter-spacing:.005em; word-break:break-word;
-  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  margin:11px 0 8px; font-size:22px; line-height:1.42; font-weight:700; letter-spacing:-.015em; color:var(--ink);
+  word-break:break-word; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
 }
 .meta-sub{display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; flex-wrap:wrap}
-.meta-sub .sep{color:#3e475b}
+.meta-sub .sep{color:#c9c3b8}
 .link-line{display:flex; align-items:center; gap:8px; margin-top:13px; color:var(--dim); font-size:12px; max-width:100%}
 .link-line .u{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
-.link-btn{
-  flex:none; border:none; background:none; padding:0; color:#6fe6f0; font-size:12px; font-weight:600;
-}
-.link-btn:hover{text-decoration:underline}
+.link-btn{flex:none; border:none; background:none; padding:0; color:var(--accent); font-size:12px; font-weight:600}
+.link-btn:hover{color:var(--accent-hover); text-decoration:underline; text-underline-offset:2px}
 .gallery-grid{margin-top:18px; display:grid; grid-template-columns:repeat(auto-fill,minmax(126px,1fr)); gap:10px}
-.gallery-grid img{width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:11px; border:1px solid var(--line); background:#121828; display:block}
+.gallery-grid img{width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:12px; border:1px solid var(--line); background:#efede7; display:block}
 .tabs{
-  margin-top:20px; display:flex; gap:5px; padding:4px; width:fit-content; max-width:100%; overflow-x:auto;
-  background:rgba(255,255,255,.035); border:1px solid var(--line); border-radius:13px;
+  margin-top:22px; display:flex; gap:2px; padding:3px; width:fit-content; max-width:100%; overflow-x:auto;
+  background:#f2efe9; border:1px solid var(--line); border-radius:12px;
 }
 .tab{
-  display:inline-flex; align-items:center; gap:6px; padding:8px 15px; border-radius:9px; border:none;
-  background:transparent; color:var(--muted); font-size:13.5px; font-weight:600; white-space:nowrap; transition:all .15s;
+  display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:9px; border:none;
+  background:transparent; color:var(--muted); font-size:13px; font-weight:600; white-space:nowrap; transition:background .15s, color .15s, box-shadow .15s;
 }
-.tab:hover{color:#dfe5f2}
-.tab.active{background:rgba(255,255,255,.1); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
-.tab svg{width:15px; height:15px; opacity:.85}
-.tab-count{font-size:11px; opacity:.6; font-weight:600}
+.tab:hover{color:var(--ink)}
+.tab.active{background:#fff; color:var(--ink); box-shadow:var(--shadow-sm)}
+.tab svg{width:15px; height:15px; opacity:.8}
+.tab-count{font-size:11px; opacity:.55; font-weight:600}
 .options{margin-top:12px; display:flex; flex-direction:column; gap:8px}
 .opt{
-  display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:12px 14px;
-  border-radius:12px; background:rgba(255,255,255,.028); border:1px solid var(--line); color:inherit; transition:all .15s;
+  display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:13px 15px;
+  border-radius:12px; background:#fbfaf7; border:1px solid var(--line); color:inherit;
+  transition:background .15s, border-color .15s, box-shadow .15s;
 }
-.opt:hover{background:rgba(255,255,255,.055); border-color:rgba(255,255,255,.17)}
-.opt.selected{
-  background:linear-gradient(90deg, rgba(254,44,85,.17), rgba(254,44,85,.045));
-  border-color:rgba(254,44,85,.62); box-shadow:inset 0 0 0 1px rgba(254,44,85,.22);
-}
-.radio{
-  position:relative; width:18px; height:18px; border-radius:50%; border:2px solid rgba(255,255,255,.28); flex:none; transition:all .15s;
-}
-.opt.selected .radio{border-color:#fe2c55}
-.opt.selected .radio::after{content:""; position:absolute; inset:3px; border-radius:50%; background:#fe2c55}
+.opt:hover{background:#fff; border-color:var(--line-strong); box-shadow:var(--shadow-sm)}
+.opt.selected{background:var(--accent-soft); border-color:var(--accent-line); box-shadow:inset 0 0 0 1px rgba(222,74,63,.1)}
+.radio{position:relative; width:18px; height:18px; border-radius:50%; border:2px solid #c9c3b8; flex:none; transition:border-color .15s}
+.opt.selected .radio{border-color:var(--accent)}
+.opt.selected .radio::after{content:""; position:absolute; inset:3px; border-radius:50%; background:var(--accent)}
 .opt-main{display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0}
-.opt-label{font-size:15px; font-weight:700}
+.opt-label{font-size:14.5px; font-weight:700; color:var(--ink)}
 .opt-note{font-size:12.5px; color:var(--muted)}
 .rec{
-  display:inline-block; padding:1px 7px; border-radius:999px; background:var(--grad-btn); color:#fff;
-  font-size:11px; font-weight:700; letter-spacing:.02em;
+  display:inline-block; padding:2px 7px; border-radius:999px; background:var(--accent); color:#fff;
+  font-size:10.5px; font-weight:700; letter-spacing:.02em;
 }
-.opt-size{margin-left:auto; padding-left:10px; color:#cdd5e5; font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap}
+.opt-size{margin-left:auto; padding-left:10px; color:#514d46; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap}
 .action-bar{
-  margin-top:18px; padding-top:16px; border-top:1px dashed var(--line2);
+  margin-top:20px; padding-top:18px; border-top:1px solid var(--line);
   display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
 }
-.save-to{display:flex; align-items:center; gap:9px; min-width:0; flex:1}
-.folder-ic{width:32px; height:32px; border-radius:9px; display:grid; place-items:center; background:rgba(37,244,238,.1); color:#5de3ec; flex:none}
-.folder-ic svg{width:16px; height:16px}
+.save-to{display:flex; align-items:center; gap:10px; min-width:0; flex:1}
+.folder-ic{width:36px; height:36px; border-radius:10px; display:grid; place-items:center; background:var(--ok-soft); color:var(--ok); flex:none}
+.folder-ic svg{width:17px; height:17px}
 .save-info{min-width:0}
-.save-label{display:block; font-size:11.5px; color:var(--dim); line-height:1.2}
-.save-dir{display:block; max-width:380px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#cbd4e5; font-size:12.5px; padding:0; border:none; background:none; text-align:left}
-.save-dir:hover{color:#fff; text-decoration:underline}
+.save-label{display:block; font-size:11.5px; color:var(--dim); line-height:1.25}
+.save-dir{display:block; max-width:380px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#403c36; font-size:12.5px; padding:0; border:none; background:none; text-align:left}
+.save-dir:hover{color:var(--accent); text-decoration:underline; text-underline-offset:2px}
 
-/* ---------- 合集/分P ---------- */
-.pl-head h2{margin:12px 0 4px; font-size:20px; font-weight:700; line-height:1.4}
+/* ---------- 合集 / 分P ---------- */
+.pl-head h2{margin:12px 0 4px; font-size:20px; font-weight:700; line-height:1.4; color:var(--ink)}
 .pl-head p{margin:0; color:var(--muted); font-size:13px}
+.pl-tools{margin-top:14px; display:flex; align-items:center; gap:10px; flex-wrap:wrap}
 .pl-list{margin-top:16px; display:flex; flex-direction:column; gap:8px; max-height:420px; overflow:auto; padding-right:2px}
 .pl-item{
   display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:11px 13px; border-radius:12px;
-  background:rgba(255,255,255,.03); border:1px solid var(--line); color:inherit; transition:all .15s;
+  background:#fbfaf7; border:1px solid var(--line); color:inherit; transition:background .15s, border-color .15s, transform .15s;
 }
-.pl-item:hover{background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.18); transform:translateX(2px)}
+.pl-item:hover{background:#fff; border-color:var(--line-strong); transform:translateX(2px)}
 .pl-index{
   width:36px; height:36px; border-radius:10px; flex:none; display:grid; place-items:center;
-  background:rgba(254,44,85,.13); color:#ff9eb0; font-size:12px; font-weight:800;
+  background:var(--accent-soft); color:#b13830; font-size:12px; font-weight:700;
 }
-.pl-title{flex:1; min-width:0; font-size:14px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pl-title{flex:1; min-width:0; font-size:14px; font-weight:600; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .pl-dur{color:var(--dim); font-size:12px; flex:none}
 .pl-arrow{color:var(--dim); flex:none; width:16px; height:16px}
 
-/* ---------- 功能 & FAQ ---------- */
-.features{margin-top:30px; display:grid; grid-template-columns:repeat(4,1fr); gap:13px}
-.feat{padding:18px 16px; border-radius:16px; background:rgba(255,255,255,.026); border:1px solid var(--line)}
-.feat-ic{width:34px; height:34px; border-radius:10px; display:grid; place-items:center; background:rgba(254,44,85,.12); color:#ff7e96}
-.feat-ic.cyan{background:rgba(37,244,238,.1); color:#5fe3ec}
-.feat-ic.amber{background:rgba(251,191,36,.1); color:#fcc94b}
-.feat-ic.green{background:rgba(52,211,153,.1); color:#4ade9f}
+/* ---------- 功能与 FAQ ---------- */
+.section-head{margin:38px 2px 14px; display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap}
+.section-head h3{margin:0; font-size:17px; font-weight:700; letter-spacing:-.01em; color:var(--ink)}
+.section-head p{margin:0; color:var(--dim); font-size:12.5px}
+.features{margin-top:0; display:grid; grid-template-columns:repeat(4,1fr); gap:14px}
+.feat{padding:20px 18px; border-radius:16px; background:#fff; border:1px solid var(--line); box-shadow:var(--shadow-sm)}
+.feat-ic{width:36px; height:36px; border-radius:11px; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent)}
+.feat-ic.cyan{background:#eaf4f3; color:#2c7e78}
+.feat-ic.amber{background:#fbf3e2; color:#a87518}
+.feat-ic.green{background:var(--ok-soft); color:var(--ok)}
 .feat-ic svg{width:17px; height:17px}
-.feat h4{margin:11px 0 5px; font-size:14px; font-weight:700}
-.feat p{margin:0; color:var(--muted); font-size:12.5px; line-height:1.65}
-.faq{margin-top:34px; max-width:860px; margin-left:auto; margin-right:auto}
-.faq h3{font-size:18px; margin:0 0 4px; font-weight:700}
-.faq details{border-bottom:1px solid var(--line); padding:13px 2px}
-.faq summary{cursor:pointer; font-weight:600; font-size:14px; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:12px}
+.feat h4{margin:13px 0 6px; font-size:14px; font-weight:700; color:var(--ink)}
+.feat p{margin:0; color:var(--muted); font-size:12.5px; line-height:1.7}
+.faq{margin:14px 0 0; max-width:none; background:#fff; border:1px solid var(--line); border-radius:18px; padding:8px 24px; box-shadow:var(--shadow-sm)}
+.faq > h3{font-size:16px; margin:0; padding:16px 0 12px; font-weight:700; color:var(--ink)}
+.faq details{border-top:1px solid var(--line); padding:14px 0}
+.faq summary{cursor:pointer; font-weight:600; font-size:13.5px; color:var(--ink); list-style:none; display:flex; align-items:center; justify-content:space-between; gap:12px; transition:color .15s}
+.faq summary:hover{color:var(--accent)}
 .faq summary::-webkit-details-marker{display:none}
 .faq summary::after{content:"+"; color:var(--dim); font-size:18px; font-weight:400; flex:none; transition:transform .15s}
 .faq details[open] summary::after{transform:rotate(45deg)}
 .faq details p{margin:9px 2px 2px; color:var(--muted); font-size:13px; line-height:1.75}
-.faq code{background:rgba(255,255,255,.07); padding:1px 6px; border-radius:5px; font-size:12px}
-footer{text-align:center; color:var(--dim); font-size:12px; padding:26px 18px 40px; border-top:1px solid var(--line); margin-top:26px; line-height:1.8}
-footer b{color:#9aa6bc; font-weight:600}
+.faq code{background:#f2efe9; color:#4c4740; padding:1px 6px; border-radius:5px; font-size:12px}
+footer{text-align:center; color:var(--dim); font-size:12px; padding:8px 0 0; margin-top:28px; line-height:1.8}
+footer b{color:#777168; font-weight:600}
 
 /* ---------- 任务抽屉 ---------- */
 .mask{
-  position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.58); backdrop-filter:blur(3px);
+  position:fixed; inset:0; z-index:50; background:rgba(24,21,17,.34); backdrop-filter:blur(2px);
   opacity:0; pointer-events:none; transition:opacity .25s;
 }
 .mask.show{opacity:1; pointer-events:auto}
 .drawer{
-  position:fixed; top:0; right:0; z-index:60; width:420px; max-width:100vw; height:100vh; height:100dvh;
-  background:#0d121f; border-left:1px solid var(--line2); box-shadow:-22px 0 60px rgba(0,0,0,.48);
+  position:fixed; top:0; right:0; z-index:60; width:440px; max-width:100vw; height:100vh; height:100dvh;
+  background:var(--sidebar); border-left:1px solid var(--line); box-shadow:-24px 0 70px rgba(24,20,14,.18);
   display:flex; flex-direction:column; transform:translateX(105%); transition:transform .28s cubic-bezier(.2,.8,.2,1);
 }
 .drawer.open{transform:none}
-.drawer-head{display:flex; align-items:center; gap:8px; padding:18px 18px 6px}
-.drawer-head h3{margin:0; font-size:16px; font-weight:700; flex:1}
-.drawer-sub{padding:0 18px 12px; color:var(--muted); font-size:12.5px; border-bottom:1px solid var(--line)}
-.text-btn{border:none; background:none; color:#6fe6f0; font-size:12.5px; font-weight:600; padding:4px 6px}
-.text-btn:hover{text-decoration:underline}
-.text-btn:disabled{color:var(--dim); cursor:default; text-decoration:none}
+.drawer-head{display:flex; align-items:flex-start; gap:10px; padding:20px 20px 4px}
+.drawer-head h3{margin:0; font-size:17px; font-weight:700; color:var(--ink); flex:1}
+.drawer-kicker{margin:3px 0 0; color:var(--dim); font-size:12px}
+.drawer-head-actions{display:flex; align-items:center; gap:6px; flex:none}
+.drawer-sub{padding:0 20px 14px; color:var(--muted); font-size:12.5px; border-bottom:1px solid var(--line)}
+.text-btn{border:none; background:none; color:var(--accent); font-size:12.5px; font-weight:600; padding:6px 8px; border-radius:8px}
+.text-btn:hover{background:var(--accent-soft)}
+.text-btn:disabled{color:var(--dim); cursor:default; background:none}
 .icon-btn{
-  width:30px; height:30px; border-radius:9px; border:1px solid var(--line); background:rgba(255,255,255,.04);
-  color:#b9c3d8; font-size:17px; line-height:1; display:grid; place-items:center;
+  width:32px; height:32px; border-radius:9px; border:1px solid var(--line); background:#fff;
+  color:#6b655d; font-size:17px; line-height:1; display:grid; place-items:center; flex:none; transition:background .15s, color .15s;
 }
-.icon-btn:hover{background:rgba(255,255,255,.1); color:#fff}
-.task-list{flex:1; overflow-y:auto; padding:4px 0 20px}
+.icon-btn:hover{background:#f1efe9; color:var(--ink)}
+.task-list{flex:1; overflow-y:auto; padding:12px 14px 24px}
 .empty-tasks{padding:56px 24px; text-align:center; color:var(--dim)}
-.empty-tasks svg{width:46px; height:46px; opacity:.45; margin-bottom:10px}
+.empty-tasks svg{width:46px; height:46px; opacity:.4; margin-bottom:10px}
 .empty-tasks p{margin:0; font-size:13px}
-.task-item{position:relative; display:flex; gap:11px; padding:13px 16px; border-bottom:1px solid var(--line)}
+.task-item{
+  position:relative; display:flex; gap:11px; padding:13px; margin-bottom:10px; background:#fff;
+  border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow-sm);
+}
 .task-thumb{
-  width:66px; height:46px; border-radius:9px; overflow:hidden; flex:none; background:linear-gradient(135deg,#1c2538,#0f1422);
-  display:grid; place-items:center; color:#4a5670; border:1px solid var(--line);
+  width:72px; height:48px; border-radius:9px; overflow:hidden; flex:none; background:#efede7;
+  display:grid; place-items:center; color:#aba49a; border:1px solid var(--line);
 }
 .task-thumb img{width:100%; height:100%; object-fit:cover; display:block}
 .task-thumb svg{width:20px; height:20px}
 .task-body{flex:1; min-width:0}
-.task-title{font-size:13.5px; font-weight:600; line-height:1.45; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; padding-right:18px}
+.task-title{font-size:13.5px; font-weight:650; color:var(--ink); line-height:1.45; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; padding-right:20px}
 .task-meta{margin-top:5px; display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; color:var(--muted); font-size:12px}
-.task-meta .st{font-weight:600}
-.st.running{color:#ff8fa3}
+.task-meta .st{font-weight:650}
+.st.running{color:var(--accent)}
 .st.done{color:var(--ok)}
 .st.error{color:var(--err); word-break:break-word}
 .st.queued{color:var(--warn)}
 .st.cancel{color:var(--dim)}
-.opt-chip{padding:1px 7px; border-radius:6px; background:rgba(255,255,255,.06); color:#c6cfe0; font-size:11.5px}
-.progress{height:5px; border-radius:99px; background:rgba(255,255,255,.08); overflow:hidden; margin-top:8px}
-.progress .bar{height:100%; width:0; border-radius:99px; background:linear-gradient(90deg,#fe2c55,#ff7a59); transition:width .35s ease}
-.progress .bar.done{background:linear-gradient(90deg,#10b981,#34d399)}
-.progress .bar.error{background:linear-gradient(90deg,#be123c,#fb7185)}
+.st.paused{color:var(--blue)}
+.opt-chip{padding:1px 7px; border-radius:6px; background:#f2efe9; color:#5c574f; font-size:11.5px}
+.progress{height:5px; border-radius:99px; background:#efede7; overflow:hidden; margin-top:9px}
+.progress .bar{height:100%; width:0; border-radius:99px; background:linear-gradient(90deg,#de4a3f,#f0836d); transition:width .35s ease}
+.progress .bar.done{background:linear-gradient(90deg,#2f8f63,#4fb485)}
+.progress .bar.error{background:linear-gradient(90deg,#b93531,#de6862)}
 .progress .bar.queued{width:0}
 .task-actions{margin-top:9px; display:flex; align-items:center; flex-wrap:wrap; gap:6px}
 .mini-act{
-  display:inline-flex; align-items:center; gap:4px; padding:4px 10px; border-radius:8px; font-size:12px; font-weight:600;
-  background:rgba(255,255,255,.055); border:1px solid var(--line); color:#cfd7e8; text-decoration:none; transition:all .15s;
+  display:inline-flex; align-items:center; gap:4px; padding:5px 10px; border-radius:8px; font-size:12px; font-weight:600;
+  background:#f4f2ed; border:1px solid var(--line); color:#4c4842; text-decoration:none; transition:background .15s, border-color .15s, color .15s;
 }
-.mini-act:hover{background:rgba(255,255,255,.1); border-color:var(--line2); color:#fff}
-.mini-act.danger:hover{background:rgba(251,113,133,.14); border-color:rgba(251,113,133,.4); color:#ffc2cb}
+.mini-act:hover{background:#fff; border-color:var(--line-strong); color:var(--ink)}
+.mini-act.danger:hover{background:var(--err-soft); border-color:rgba(197,65,61,.3); color:var(--err)}
 .icon-x{
-  position:absolute; right:10px; top:10px; width:24px; height:24px; border-radius:7px; border:none;
-  background:transparent; color:#5f6a80; font-size:16px; line-height:1; display:grid; place-items:center;
+  position:absolute; right:9px; top:9px; width:24px; height:24px; border-radius:7px; border:none;
+  background:transparent; color:#b2aba1; font-size:16px; line-height:1; display:grid; place-items:center;
 }
-.icon-x:hover{background:rgba(251,113,133,.15); color:#ffb1be}
+.icon-x:hover{background:var(--err-soft); color:var(--err)}
 
-/* ---------- 设置弹窗 ---------- */
+/* ---------- 弹窗通用 ---------- */
 .modal{
-  position:fixed; inset:0; z-index:70; display:flex; align-items:center; justify-content:center; padding:16px;
-  background:rgba(0,0,0,.62); backdrop-filter:blur(4px);
+  position:fixed; inset:0; z-index:70; display:flex; align-items:center; justify-content:center; padding:20px;
+  background:rgba(24,21,17,.44); backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
 }
+.modal.top{z-index:85}
 .modal-card{
-  width:min(540px, 100%); max-height:90dvh; overflow-y:auto; background:#111726; border:1px solid var(--line2);
-  border-radius:20px; padding:22px; box-shadow:0 30px 80px rgba(0,0,0,.62); animation:rise .22s ease both;
+  width:min(540px,100%); max-height:90dvh; overflow-y:auto; background:#fff; border:1px solid var(--line);
+  border-radius:20px; padding:24px; color:var(--text); box-shadow:var(--shadow-lg); animation:rise .22s ease both;
 }
-.modal-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:6px}
-.modal-head h3{margin:0; font-size:17px; font-weight:700}
-.field{margin-top:16px}
-.field label{display:block; font-size:13px; font-weight:600; margin-bottom:6px; color:#dbe2f0}
-.field .desc{font-size:12px; color:var(--dim); margin-top:5px; line-height:1.6}
+.modal-card.wide{width:min(680px,100%)}
+.modal-head{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px}
+.modal-head h3{margin:0; font-size:18px; font-weight:700; color:var(--ink); letter-spacing:-.01em}
+.modal-sub{margin:3px 0 0; font-size:12.5px; color:var(--dim)}
+.field{margin-top:18px}
+.field > label{display:block; font-size:12.5px; font-weight:650; margin-bottom:7px; color:#3e3a35}
+.field .desc{font-size:11.5px; color:var(--dim); margin-top:6px; line-height:1.65}
 .input-row{display:flex; gap:8px}
 .text-input,.select-input{
-  width:100%; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,.045); border:1px solid var(--line2);
-  color:var(--text); font-size:13.5px; outline:none; transition:border-color .15s, box-shadow .15s;
+  width:100%; padding:10px 12px; border-radius:10px; background:#fbfaf7; border:1px solid var(--line2);
+  color:var(--ink); font-size:13.5px; outline:none; transition:border-color .15s, box-shadow .15s, background .15s;
 }
-.text-input:focus,.select-input:focus{border-color:rgba(254,44,85,.6); box-shadow:0 0 0 3px rgba(254,44,85,.12)}
-.select-input{appearance:none; background-image:linear-gradient(45deg,transparent 50%,#8b96ad 50%),linear-gradient(135deg,#8b96ad 50%,transparent 50%); background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%; background-size:5px 5px,5px 5px; background-repeat:no-repeat; padding-right:32px}
-.modal-error{margin-top:12px; padding:9px 12px; border-radius:9px; background:rgba(251,113,133,.12); border:1px solid rgba(251,113,133,.35); color:#ffc2cb; font-size:12.5px}
-.modal-info{margin-top:16px; padding:11px 13px; border-radius:11px; background:rgba(255,255,255,.03); border:1px solid var(--line); color:var(--muted); font-size:12px; line-height:1.8}
-.modal-info b{color:#cfd7e8; font-weight:600}
+.text-input:focus,.select-input:focus{border-color:var(--accent); box-shadow:0 0 0 3px rgba(222,74,63,.1); background:#fff}
+.select-input{
+  appearance:none; padding-right:32px;
+  background-image:linear-gradient(45deg,transparent 50%,#8c857b 50%),linear-gradient(135deg,#8c857b 50%,transparent 50%);
+  background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%; background-size:5px 5px,5px 5px; background-repeat:no-repeat;
+}
+.modal-error{margin-top:12px; padding:9px 12px; border-radius:9px; background:var(--err-soft); border:1px solid rgba(197,65,61,.25); color:#8f2f2b; font-size:12.5px}
+.modal-info{margin-top:14px; padding:11px 13px; border-radius:10px; background:#fbfaf7; border:1px solid var(--line); color:var(--muted); font-size:12px; line-height:1.75}
+.modal-info:empty{display:none}
+.modal-info b{color:#4a4540; font-weight:650}
 .modal-actions{display:flex; justify-content:flex-end; gap:9px; margin-top:18px}
 .btn-secondary{
-  padding:10px 18px; border-radius:11px; background:rgba(255,255,255,.055); border:1px solid var(--line2);
-  color:#dbe2f0; font-size:13.5px; font-weight:600;
+  padding:10px 15px; border-radius:10px; background:#fff; border:1px solid var(--line2); color:#45413b;
+  font-size:13px; font-weight:600; transition:background .15s, border-color .15s, color .15s;
 }
-.btn-secondary:hover{background:rgba(255,255,255,.1)}
-.credits{margin-top:14px; color:var(--dim); font-size:11.5px; line-height:1.7; border-top:1px solid var(--line); padding-top:12px}
+.btn-secondary:hover{background:#f7f5f0; border-color:var(--line-strong); color:var(--ink)}
+.btn-secondary:disabled{opacity:.5; cursor:not-allowed}
+.credits{margin-top:20px; padding-top:14px; border-top:1px solid var(--line); color:var(--dim); font-size:11.5px; line-height:1.7}
+
+/* ---------- 设置弹窗 ---------- */
+#settingsModal .modal-card{
+  width:min(880px,100%); padding:0; overflow:hidden; display:flex; flex-direction:column;
+  max-height:min(780px,90dvh);
+}
+#settingsModal .modal-head{flex:none; margin:0; padding:21px 24px 16px; border-bottom:1px solid var(--line); background:#fff}
+.settings-layout{display:grid; grid-template-columns:190px minmax(0,1fr); flex:1; min-height:0; overflow:hidden}
+.settings-nav{background:#faf8f5; border-right:1px solid var(--line); padding:16px 12px; display:flex; flex-direction:column; gap:4px; overflow-y:auto}
+.settings-tab{
+  display:flex; align-items:center; gap:9px; width:100%; padding:10px 11px; border-radius:10px;
+  border:1px solid transparent; background:transparent; color:#5b564f; font-size:13.5px; font-weight:600;
+  text-align:left; transition:background .15s, color .15s, border-color .15s, box-shadow .15s;
+}
+.settings-tab svg{width:17px; height:17px; flex:none; opacity:.72}
+.settings-tab:hover{background:#f0ede7; color:var(--ink)}
+.settings-tab.active{background:#fff; color:var(--ink); border-color:var(--line); box-shadow:var(--shadow-sm)}
+.settings-tab.active svg{color:var(--accent); opacity:1}
+.settings-content{overflow-y:auto; padding:22px 26px 18px; min-height:360px; background:#fff}
+.settings-pane{display:none}
+.settings-pane.active{display:block; animation:fade .18s ease both}
+.pane-title{margin:0 0 4px; font-size:15px; font-weight:700; color:var(--ink)}
+.pane-desc{margin:0; font-size:12.5px; color:var(--muted); line-height:1.65}
+.settings-pane .field:first-of-type{margin-top:16px}
+.check-list{padding:4px 12px; border:1px solid var(--line); border-radius:12px; background:#fbfaf7}
+.check-row{display:flex; align-items:flex-start; gap:9px; margin:0; padding:10px 0; border-bottom:1px dashed var(--line); font-size:13px; color:#45413b; cursor:pointer; line-height:1.5}
+.check-row:last-child{border-bottom:none}
+.check-row input{margin:3px 0 0; accent-color:var(--accent); flex:none}
+.bili-box{display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:13px 14px; border-radius:12px; background:#fbfaf7; border:1px solid var(--line)}
+.bili-status{flex:1; min-width:190px; font-size:12.5px; color:var(--muted); line-height:1.6}
+.bili-status b{color:var(--ink); font-weight:650}
+.qr-box{margin-top:10px; padding:14px; border-radius:12px; background:#fbfaf7; border:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap}
+.qr-box img{width:150px; height:150px; border-radius:10px; background:#fff; border:1px solid var(--line); padding:5px; display:block}
+.qr-side{flex:1; min-width:170px; font-size:12.5px; color:var(--muted); line-height:1.7}
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+.out-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:9px}
+.out-row:first-of-type{margin-top:0}
+.settings-footer{flex:none; padding:13px 22px 15px; border-top:1px solid var(--line); background:#fbfaf7}
+.settings-footer .modal-actions{margin-top:0}
+.settings-footer .modal-info{margin:0 0 10px}
+.settings-footer .modal-error{margin:0 0 10px}
+.settings-footer .modal-info:empty{display:none}
+.settings-pane .credits{margin-top:18px; padding-top:14px}
+.log-pre{
+  margin:12px 0 0; padding:14px; border-radius:12px; background:#211f1d; border:1px solid #34312d;
+  max-height:50vh; overflow:auto; font:12px/1.65 "Cascadia Mono",Consolas,Menlo,monospace; color:#e8e3da;
+  white-space:pre-wrap; word-break:break-all;
+}
+#logModal .desc{color:var(--dim); font-size:12px; line-height:1.6}
+#logModal .modal-actions{margin-top:14px}
 
 /* ---------- Toast ---------- */
 .toast-wrap{position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:95; display:flex; flex-direction:column; align-items:center; gap:8px; pointer-events:none; width:max-content; max-width:92vw}
 .toast{
-  padding:10px 16px; border-radius:12px; background:rgba(20,27,42,.97); border:1px solid var(--line2);
-  color:#eef2fa; font-size:13px; box-shadow:0 14px 40px rgba(0,0,0,.5); animation:toastIn .22s ease both;
-  max-width:92vw; text-align:center;
+  padding:10px 16px; border-radius:11px; background:#211f1c; border:1px solid #34312c; color:#f7f4ee;
+  font-size:13px; box-shadow:0 14px 38px rgba(20,16,12,.26); animation:toastIn .22s ease both; max-width:92vw; text-align:center;
 }
-.toast.ok{border-color:rgba(52,211,153,.45)}
-.toast.err{border-color:rgba(251,113,133,.5)}
+.toast.ok{border-color:rgba(84,172,130,.55)}
+.toast.err{border-color:rgba(222,96,88,.62)}
 @keyframes toastIn{from{opacity:0; transform:translateY(10px) scale(.97)} to{opacity:1; transform:none}}
 
-/* ---------- 多行输入 / 批量解析 / 画质提示 ---------- */
-#urlInput{display:block; resize:none; overflow-y:auto; max-height:120px; line-height:1.5; font-family:inherit}
+/* ---------- 批量解析 / 提示 ---------- */
 .batch-head{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap}
-.batch-head h3{margin:0; font-size:17px; font-weight:700}
+.batch-head h3{margin:0; font-size:17px; font-weight:700; color:var(--ink)}
 .batch-head p{margin:5px 0 0; color:var(--muted); font-size:12.5px; line-height:1.5}
 .batch-tools{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
 .batch-list{margin-top:14px; display:flex; flex-direction:column; gap:8px}
-.batch-item{display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.035); border:1px solid var(--line)}
+.batch-item{display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; background:#fbfaf7; border:1px solid var(--line); transition:background .15s, border-color .15s}
+.batch-item:hover{background:#fff; border-color:var(--line-strong)}
 .batch-item.disabled{opacity:.55}
-.batch-check{width:17px; height:17px; accent-color:#fe2c55; flex:none; cursor:pointer}
-.batch-thumb{width:66px; height:42px; border-radius:8px; overflow:hidden; background:#0d1320; border:1px solid var(--line); flex:none; display:grid; place-items:center; color:#6c7890}
+.batch-check{width:17px; height:17px; accent-color:var(--accent); flex:none; cursor:pointer}
+.batch-thumb{width:66px; height:42px; border-radius:8px; overflow:hidden; background:#efede7; border:1px solid var(--line); flex:none; display:grid; place-items:center; color:#aba49a}
 .batch-thumb img{width:100%; height:100%; object-fit:cover; display:block}
 .batch-thumb svg{width:20px; height:20px}
 .batch-main{flex:1; min-width:0}
-.batch-title{font-size:13.5px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.batch-title{font-size:13.5px; font-weight:650; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .batch-meta{margin-top:3px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; color:var(--muted); font-size:12px}
-.batch-err{color:#ffc2cb; white-space:normal; word-break:break-all}
+.batch-err{color:var(--err); white-space:normal; word-break:break-all}
 .batch-ops{display:flex; align-items:center; gap:6px; flex:none}
-.batch-tag{padding:1px 7px; border-radius:6px; background:rgba(52,211,153,.12); color:#8fe8c4; font-size:11px; white-space:nowrap}
+.batch-tag{padding:1px 7px; border-radius:6px; background:var(--ok-soft); color:var(--ok); font-size:11px; white-space:nowrap}
 .batch-note{margin-top:10px; color:var(--dim); font-size:12px; line-height:1.6}
-.pl-tools{margin-top:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap}
-.notice{margin-top:14px; padding:10px 13px; border-radius:11px; display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap; background:rgba(251,191,36,.1); border:1px solid rgba(251,191,36,.32); color:#ffe1a3; font-size:12.5px; line-height:1.55}
-.notice .link-btn{color:#ffd479; flex:none}
-.compat-note{margin-top:10px; padding:9px 12px; border-radius:10px; background:rgba(125,170,255,.08); border:1px solid rgba(125,170,255,.22); color:#b9cdf5; font-size:12px; line-height:1.6}
-.compat-note{margin-top:10px; padding:9px 12px; border-radius:10px; background:rgba(125,170,255,.08); border:1px solid rgba(125,170,255,.22); color:#b9cdf5; font-size:12px; line-height:1.6}
-/* ---------- 2.1 新增：暂停/登录/高级设置/日志 ---------- */
-.st.paused{color:#93c5fd}
-.loading-actions{margin-top:10px; text-align:center}
-.modal.top{z-index:85}
-.modal-card.wide{width:min(640px, 100%)}
-.grid2{display:grid; grid-template-columns:1fr 1fr; gap:10px}
-.check-row{display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-size:13px; color:#dbe2f0; cursor:pointer; line-height:1.5}
-.check-row input{margin-top:3px; accent-color:#fe2c55; flex:none}
-.bili-box{display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:11px; background:rgba(255,255,255,.03); border:1px solid var(--line)}
-.bili-status{flex:1; min-width:190px; font-size:12.5px; color:var(--muted); line-height:1.6}
-.bili-status b{color:#e7ecf6; font-weight:600}
-.qr-box{margin-top:10px; padding:12px; border-radius:12px; background:rgba(255,255,255,.04); border:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap}
-.qr-box img{width:150px; height:150px; border-radius:8px; background:#fff; padding:4px; display:block}
-.qr-side{flex:1; min-width:170px; font-size:12.5px; color:var(--muted); line-height:1.7}
-.log-pre{margin:12px 0 0; padding:12px; border-radius:11px; background:#080c14; border:1px solid var(--line); max-height:55vh; overflow:auto; font:12px/1.6 Consolas,Menlo,monospace; color:#c8d2e4; white-space:pre-wrap; word-break:break-all}
-.out-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:8px}
+.notice{margin-top:14px; padding:10px 13px; border-radius:11px; display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap; background:var(--warn-soft); border:1px solid #eedcb8; color:#805a17; font-size:12.5px; line-height:1.55}
+.notice .link-btn{color:#9c6415; flex:none}
+.compat-note{margin-top:10px; padding:9px 12px; border-radius:10px; background:var(--blue-soft); border:1px solid #d7e3f1; color:#3d5f85; font-size:12px; line-height:1.6}
+
 /* ---------- 响应式 ---------- */
+@media (max-width: 980px){
+  .shell{grid-template-columns:204px minmax(0,1fr)}
+  main{padding:32px 28px 56px}
+  .sidebar{padding:22px 12px 18px}
+  .result-head{grid-template-columns:minmax(220px,270px) minmax(0,1fr); gap:20px}
+}
 @media (max-width: 860px){
-  .topbar{padding:12px 16px}
-  main{padding:0 14px 40px}
-  .hero{padding:36px 0 18px}
-  .hero .sub{font-size:14px}
-  .search-box{flex-wrap:wrap; padding:10px 10px 10px 14px; border-radius:16px; gap:7px}
-  .search-ic{display:none}
-  #urlInput{flex:1 1 100%; padding:6px 2px; font-size:15px}
-  .search-box .primary-btn{flex:1; padding:11px 16px}
-  .mini-btn{padding:9px 11px}
+  .shell{display:block}
+  .sidebar{
+    position:sticky; top:0; height:auto; width:100%; flex-direction:row; align-items:center; gap:8px;
+    padding:10px 14px; border-right:none; border-bottom:1px solid var(--line);
+    background:rgba(255,255,255,.92); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+  }
+  .brand{padding:0; margin-right:auto}
+  .brand-logo{width:36px; height:36px; border-radius:11px}
+  .brand-text strong{font-size:16px}
+  .side-label,.side-foot,.side-spacer{display:none}
+  .nav{flex-direction:row; gap:4px; margin:0}
+  main{padding:26px 18px 48px}
+  .hero h1{font-size:30px}
+  .search-box{border-radius:16px}
+  .search-main{padding:10px 8px 6px 12px}
+  .search-ic{margin-top:5px}
+  .search-foot{padding:8px 8px 7px 10px}
+  .chips{gap:4px 10px}
+  .chip{font-size:11.5px}
+  .search-actions{width:100%; margin-left:0}
+  .search-actions .mini-btn{flex:none}
+  .search-actions .primary-btn{flex:1}
   .skel-panel{grid-template-columns:1fr}
   .result-head{grid-template-columns:1fr; gap:16px}
-  .panel{padding:16px; border-radius:18px}
-  .meta h2{font-size:18px}
+  .panel{padding:18px; border-radius:16px}
+  .meta h2{font-size:19px}
   .tabs{width:100%}
-  .tab{flex:1; justify-content:center; padding:8px 10px}
+  .tab{flex:1; justify-content:center; padding:8px 8px}
   .action-bar{flex-direction:column; align-items:stretch}
-  .save-dir{max-width:calc(100vw - 110px)}
+  .save-dir{max-width:calc(100vw - 130px)}
   .primary-btn.big{width:100%}
   .features{grid-template-columns:1fr 1fr}
   .opt{padding:11px 12px; gap:10px}
@@ -479,344 +561,464 @@ footer b{color:#9aa6bc; font-weight:600}
   .batch-item{align-items:flex-start; flex-wrap:wrap}
   .batch-ops{width:100%; justify-content:flex-end}
   .pl-tools .primary-btn{width:100%}
-  .grid2{grid-template-columns:1fr}
+  .faq{padding:4px 18px}
+  .modal{padding:12px}
+  .settings-layout{grid-template-columns:1fr}
+  .settings-nav{flex-direction:row; border-right:none; border-bottom:1px solid var(--line); padding:9px 12px; overflow-x:auto; gap:4px}
+  .settings-tab{width:auto; white-space:nowrap; padding:8px 12px}
+  .settings-content{padding:18px 18px 14px; min-height:280px}
+  #settingsModal .modal-head{padding:16px 18px 12px}
+  .settings-footer{padding:12px 16px 14px}
 }
-@media (max-width: 480px){
+@media (max-width: 620px){
+  .brand{gap:8px}
+  .brand-text{gap:5px}
+  .nav-item{width:36px; height:36px; padding:0; justify-content:center; gap:0}
+  .nav-item > span:not(.badge):not(.nav-ico){display:none}
+  .nav-item .badge{position:absolute; top:-4px; right:-5px; margin:0; min-width:16px; height:16px; font-size:10px; padding:0 4px}
+  .grid2{grid-template-columns:1fr 1fr}
+}
+@media (max-width: 560px){
+  main{padding:22px 14px 42px}
+  .hero h1{font-size:27px}
+  .hero .sub{font-size:13.5px}
   .features{grid-template-columns:1fr}
-  .hero h1{font-size:30px}
+  .grid2{grid-template-columns:1fr}
+  .section-head{margin-top:30px}
+  .modal-card{padding:18px; border-radius:16px}
+  #settingsModal .modal-card{padding:0}
+  .field .desc{font-size:11.5px}
+  .batch-tools{width:100%}
+  .batch-tools .primary-btn{flex:1}
+  .qr-box img{width:132px; height:132px}
   .badge-duration{font-size:11px}
+  .search-actions .primary-btn{padding:10px 15px}
 }
 </style>
 </head>
 <body>
-<div class="aurora"></div>
-
-<header class="topbar">
-  <div class="brand">
-    <span class="brand-logo" aria-hidden="true">
-      <img src="/logo.png" alt="">
-    </span>
-    <span>闪下载</span>
-    <span class="ver" id="appVer">2.1</span>
-  </div>
-  <div class="top-actions">
-    <button id="btnTasks" class="ghost-btn" type="button" title="任务中心">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-      <span>任务中心</span>
-      <span id="taskBadge" class="badge hidden">0</span>
-    </button>
-    <button id="btnSettings" class="icon-ghost" type="button" title="设置" aria-label="设置">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.95 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.95a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.05 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.25.61.85 1.03 1.53 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>
-    </button>
-  </div>
-</header>
-
-<main>
-  <section class="hero">
-    <div class="eyebrow"><span class="dot"></span>本地运行 · 无需登录 · 无水印</div>
-    <h1>粘贴链接，<span class="grad">拿到文件</span></h1>
-    <p class="sub">B 站 · 抖音 · 全网 1000+ 站点，解析选清晰度，一键保存到本地。</p>
-    <div class="search-box" id="searchBox">
-      <span class="search-ic" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.07 0l2.5-2.5a5 5 0 0 0-7.07-7.07L11 5"/><path d="M14 11a5 5 0 0 0-7.07 0l-2.5 2.5a5 5 0 0 0 7.07 7.07L13 19"/></svg>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-logo" aria-hidden="true">
+        <img src="/logo.png" alt="">
       </span>
-      <textarea id="urlInput" rows="1" autocomplete="off" spellcheck="false" placeholder="粘贴视频链接或 App 分享文案，例如 https://v.douyin.com/...&#10;支持一次粘贴多条链接/分享文案（每行一条），自动批量解析" aria-label="视频链接或分享文案"></textarea>
-      <button id="btnClear" class="icon-clear hidden" type="button" title="清空" aria-label="清空">×</button>
-      <button id="btnPaste" class="mini-btn" type="button" title="从剪贴板粘贴">粘贴</button>
-      <button id="btnParse" class="primary-btn" type="button">
-        <span id="btnParseText">解析</span>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </button>
+      <span class="brand-text">
+        <strong>闪下载</strong>
+        <span class="ver" id="appVer">v2.2</span>
+      </span>
     </div>
-    <div class="chips">
-      <span class="chip">抖音 2K 原画 · 免登录无水印</span>
-      <span class="chip">B 站扫码登录 · 4K / 高码率 / 60帧</span>
-      <span class="chip">仅音频 320k / 封面</span>
-      <span class="chip">暂停续传 · 批量解析 · 目录自选</span>
-    </div>
-    <div id="historyWrap" class="history hidden"></div>
-  </section>
-
-  <section id="errorBox" class="error-box hidden" role="alert">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>
-    <span id="errorText"></span>
-  </section>
-
-  <section id="loading" class="loading hidden">
-    <div class="skel-panel">
-      <div class="skel skel-cover"></div>
-      <div class="skel-lines">
-        <div class="skel skel-t1"></div>
-        <div class="skel skel-t2"></div>
-        <div class="skel skel-t3"></div>
-        <div class="skel skel-t3" style="width:88%"></div>
-      </div>
-    </div>
-    <div class="loading-tip"><span class="spinner"></span><span id="loadingText">正在解析链接，马上就好…</span></div>
-    <div class="loading-actions"><button id="btnCancelBatch" class="mini-btn hidden" type="button">取消批量解析</button></div>
-  </section>
-
-  <section id="batchCard" class="panel hidden">
-    <div class="batch-head">
-      <div>
-        <h3 id="batchTitle">批量解析结果</h3>
-        <p id="batchSub"></p>
-      </div>
-      <div class="batch-tools">
-        <button id="btnBatchSelectAll" class="link-btn" type="button">全选</button>
-        <button id="btnBatchDownload" class="primary-btn" type="button" style="padding:10px 16px">全部加入队列（推荐画质）</button>
-      </div>
-    </div>
-    <div id="batchList" class="batch-list"></div>
-    <div id="batchNote" class="batch-note hidden"></div>
-  </section>
-
-  <section id="playlistCard" class="panel hidden">
-    <div class="pl-head">
-      <span class="platform-pill" id="plPlatform">合集</span>
-      <h2 id="plTitle"></h2>
-      <p id="plSub"></p>
-      <div class="pl-tools">
-        <button id="btnPlDownloadAll" class="primary-btn" type="button" style="padding:10px 16px">全部加入队列（推荐画质）</button>
-      </div>
-      <div id="plBatchStatus" class="batch-note hidden"></div>
-    </div>
-    <div id="plList" class="pl-list"></div>
-  </section>
-
-  <section id="resultCard" class="panel hidden">
-    <div class="result-head">
-      <div class="cover-wrap" id="coverWrap">
-        <img id="coverImg" alt="视频封面">
-        <div class="cover-fallback" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5v-5Z" fill="currentColor" stroke="none"/></svg>
-        </div>
-        <span class="badge-duration hidden" id="durationBadge"></span>
-        <span class="badge-platform" id="platformBadge"></span>
-      </div>
-      <div class="meta">
-        <div class="meta-top">
-          <span class="platform-pill" id="platformPill"></span>
-          <span class="meta-date" id="uploadDate"></span>
-        </div>
-        <h2 id="videoTitle"></h2>
-        <div class="meta-sub">
-          <span id="uploader"></span>
-          <span class="sep hidden" id="sepA">·</span>
-          <span id="viewCount"></span>
-        </div>
-        <div class="link-line">
-          <span class="u" id="sourceUrl"></span>
-          <button id="btnCopyUrl" class="link-btn" type="button">复制链接</button>
-        </div>
-      </div>
-    </div>
-    <div id="qualityNotice" class="notice hidden"></div>
-    <div id="galleryGrid" class="gallery-grid hidden"></div>
-    <div id="tabs" class="tabs hidden" role="tablist"></div>
-    <div id="optionList" class="options"></div>
-    <div id="hevcNote" class="compat-note hidden"></div>
-    <div class="action-bar">
-      <div class="save-to">
-        <span class="folder-ic" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+    <div class="side-label">工作台</div>
+    <nav class="nav" aria-label="工作台">
+      <button id="navHome" class="nav-item active" type="button" title="新建下载">
+        <span class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
         </span>
-        <div class="save-info">
-          <span class="save-label">保存到</span>
-          <button id="saveDir" class="save-dir" type="button" title="打开下载文件夹">…</button>
-        </div>
-        <button id="btnChangeDir" class="link-btn" type="button">更改</button>
-      </div>
-      <button id="btnDownload" class="primary-btn big" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
-        <span>下载所选</span>
-        <span id="selectedHint" class="hint"></span>
+        <span>新建下载</span>
       </button>
+      <button id="btnTasks" class="nav-item" type="button" title="任务中心">
+        <span class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".8" fill="currentColor"/><circle cx="4" cy="12" r=".8" fill="currentColor"/><circle cx="4" cy="18" r=".8" fill="currentColor"/></svg>
+        </span>
+        <span>任务中心</span>
+        <span id="taskBadge" class="badge hidden">0</span>
+      </button>
+    </nav>
+    <div class="side-spacer"></div>
+    <div class="side-label">偏好</div>
+    <nav class="nav" aria-label="偏好">
+      <button id="btnSettings" class="nav-item" type="button" title="设置">
+        <span class="nav-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.95 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.95a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.05 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.25.61.85 1.03 1.53 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>
+        </span>
+        <span>设置</span>
+      </button>
+    </nav>
+    <div class="side-foot">
+      <div class="status-line"><span class="status-dot"></span>本地服务运行中</div>
+      <p>仅监听 127.0.0.1<br>解析与下载都在本机完成</p>
     </div>
-  </section>
+  </aside>
 
-  <section class="features">
-    <div class="feat">
-      <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3 4 6v6c0 4.4 3.4 7.6 8 9 4.6-1.4 8-4.6 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg></div>
-      <h4>本地解析，隐私安全</h4>
-      <p>服务只监听 127.0.0.1，解析与下载全部在本机完成，不上传链接和视频。</p>
-    </div>
-    <div class="feat">
-      <div class="feat-ic cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 15 3 3-3 3"/></svg></div>
-      <h4>任务队列与并发</h4>
-      <p>任务持久化、1–4 个同时下载；支持暂停/继续、跨重启断点续传、调整排队顺序与全局限速。</p>
-    </div>
-    <div class="feat">
-      <div class="feat-ic amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></div>
-      <h4>音频 / 封面 / 字幕 / 弹幕</h4>
-      <p>视频、M4A、MP3、封面图一键选；B 站额外支持弹幕 XML 与字幕，抖音支持图集打包 ZIP。</p>
-    </div>
-    <div class="feat">
-      <div class="feat-ic green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg></div>
-      <h4>自选保存目录</h4>
-      <p>默认存到系统「下载」文件夹，可在设置里改成任意目录；重名文件自动加序号，不覆盖原文件。</p>
-    </div>
-  </section>
+  <div class="workspace">
+    <main>
+      <section class="hero">
+        <div class="eyebrow"><span class="dot"></span>本地运行 · 无需登录 · 保留原始画质</div>
+        <h1>粘贴链接，<span class="grad">原画保存</span></h1>
+        <p class="sub">支持 B 站、抖音与全网 1000+ 站点。挑选清晰度后一键保存，文件只留在这台电脑。</p>
+        <div class="search-box" id="searchBox">
+          <div class="search-main">
+            <span class="search-ic" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.07 0l2.5-2.5a5 5 0 0 0-7.07-7.07L11 5"/><path d="M14 11a5 5 0 0 0-7.07 0l-2.5 2.5a5 5 0 0 0 7.07 7.07L13 19"/></svg>
+            </span>
+            <textarea id="urlInput" rows="1" autocomplete="off" spellcheck="false" placeholder="粘贴视频链接或 App 分享文案，每行一条可批量解析" aria-label="视频链接或分享文案"></textarea>
+            <button id="btnClear" class="icon-clear hidden" type="button" title="清空" aria-label="清空">×</button>
+          </div>
+          <div class="search-foot">
+            <div class="chips">
+              <span class="chip">B 站 / 抖音 / 1000+ 站点</span>
+              <span class="chip">4K · 60帧 · 高码率</span>
+              <span class="chip">无水印原画</span>
+              <span class="chip">批量 · 暂停续传</span>
+            </div>
+            <div class="search-actions">
+              <button id="btnPaste" class="mini-btn" type="button" title="从剪贴板粘贴">粘贴</button>
+              <button id="btnParse" class="primary-btn" type="button">
+                <span id="btnParseText">解析链接</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div id="historyWrap" class="history hidden"></div>
+      </section>
 
-  <section class="faq">
-    <h3>常见问题</h3>
-    <details>
-      <summary>为什么抖音不用登录就能下无水印原片？</summary>
-      <p>闪下载会读取分享页数据，并用本机 Edge 无头模式打开作品页，截获官方详情接口里的多档码率（最高 2K / 60fps / H.265，其次 1080P / 720P / 540P），全程不调用第三方付费接口。每档选项旁都会标出编码和码率，默认选官方可给的最高画质。</p>
-    </details>
-    <details>
-      <summary>为什么有的抖音视频码率只有几百 kbps？</summary>
-      <p>码率是抖音服务端按画面复杂度动态给的（VBR），不是下载时二次压缩。比如以静态图文、口播为主的视频，2K 60fps 官方最高档实测也只有约 515 kbps；动作多、镜头快的视频码率会明显更高。闪下载只会原样保存官方最高的一档，不会转码降码率；需要重新包装时可选「仅音频 320k MP3」。</p>
-    </details>
-    <details>
-      <summary>B 站 1080P 以上或会员内容怎么下载？</summary>
-      <p>打开「设置 → B 站账号」点「扫码登录」，用哔哩哔哩 App 扫码确认后，会解锁你账号有权限的 1080P 高码率 / 4K / 60帧 / HDR 档位；登录 cookie 只保存在本机应用数据目录，可随时点「退出登录」清除。也可以在「设置 → cookies.txt 路径」手动填入从浏览器导出的 Netscape 格式 <code>cookies.txt</code>（优先生效）。请仅用于个人学习与备份。</p>
-    </details>
-    <details>
-      <summary>下载任务能暂停或关闭应用后继续吗？</summary>
-      <p>可以。任务下载中或排队中都可以点「暂停」；直接关闭应用时未完成的任务会在下次启动后显示为「已暂停」，已下载的 <code>.part</code> 分片会保留，点「继续下载」即从断点续传。直链下载和 yt-dlp 下载都支持断点续传。下载可以在「设置」里设置全局限速、代理、剪贴板监听和最小化到托盘。</p>
-    </details>
-    <details>
-      <summary>下载的文件在哪里？</summary>
-      <p>默认在系统「下载」目录，也可以在结果卡片底部看到当前保存目录并点击「更改」。每个下载任务完成后，可在任务中心点「打开所在文件夹」直接定位。</p>
-    </details>
-    <details>
-      <summary>支持哪些网站？</summary>
-      <p>底层使用 yt-dlp，支持 B 站、YouTube 等 1000+ 站点；抖音做了专门的免登录分享页解析。站内支持 <code>/video/</code>、短链 <code>v.douyin.com</code>、带分享文案的整段文字，B 站支持 BV / av / b23.tv 短链和自动识别多 P 合集。</p>
-    </details>
-    <details>
-      <summary>这个应用参考了哪些开源项目？</summary>
-      <p>交互与功能设计参考了 metube（队列/并发/保存目录）、cobalt（极简粘贴下载）、Douyin_TikTok_Download_API（分享文案提取、抖音无水印与图集）、BiliDown / Bili23-Downloader（B 站分 P、弹幕、字幕），核心代码为独立实现。</p>
-    </details>
-  </section>
-</main>
+      <section id="errorBox" class="error-box hidden" role="alert">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>
+        <span id="errorText"></span>
+      </section>
 
-<footer>
-  <b id="footerVer">闪下载 2.1</b> · 本地桌面应用 · 仅监听 127.0.0.1 · 请仅用于个人学习与内容备份
-</footer>
+      <section id="loading" class="loading hidden">
+        <div class="skel-panel">
+          <div class="skel skel-cover"></div>
+          <div class="skel-lines">
+            <div class="skel skel-t1"></div>
+            <div class="skel skel-t2"></div>
+            <div class="skel skel-t3"></div>
+            <div class="skel skel-t3" style="width:88%"></div>
+          </div>
+        </div>
+        <div class="loading-tip"><span class="spinner"></span><span id="loadingText">正在解析链接，马上就好…</span></div>
+        <div class="loading-actions"><button id="btnCancelBatch" class="mini-btn hidden" type="button">取消批量解析</button></div>
+      </section>
+
+      <section id="batchCard" class="panel hidden">
+        <div class="batch-head">
+          <div>
+            <h3 id="batchTitle">批量解析结果</h3>
+            <p id="batchSub"></p>
+          </div>
+          <div class="batch-tools">
+            <button id="btnBatchSelectAll" class="link-btn" type="button">全选</button>
+            <button id="btnBatchDownload" class="primary-btn" type="button" style="padding:10px 16px">全部加入队列（推荐画质）</button>
+          </div>
+        </div>
+        <div id="batchList" class="batch-list"></div>
+        <div id="batchNote" class="batch-note hidden"></div>
+      </section>
+
+      <section id="playlistCard" class="panel hidden">
+        <div class="pl-head">
+          <span class="platform-pill" id="plPlatform">合集</span>
+          <h2 id="plTitle"></h2>
+          <p id="plSub"></p>
+          <div class="pl-tools">
+            <button id="btnPlDownloadAll" class="primary-btn" type="button" style="padding:10px 16px">全部加入队列（推荐画质）</button>
+          </div>
+          <div id="plBatchStatus" class="batch-note hidden"></div>
+        </div>
+        <div id="plList" class="pl-list"></div>
+      </section>
+
+      <section id="resultCard" class="panel hidden">
+        <div class="result-head">
+          <div class="cover-wrap" id="coverWrap">
+            <img id="coverImg" alt="视频封面">
+            <div class="cover-fallback" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5v-5Z" fill="currentColor" stroke="none"/></svg>
+            </div>
+            <span class="badge-duration hidden" id="durationBadge"></span>
+            <span class="badge-platform" id="platformBadge"></span>
+          </div>
+          <div class="meta">
+            <div class="meta-top">
+              <span class="platform-pill" id="platformPill"></span>
+              <span class="meta-date" id="uploadDate"></span>
+            </div>
+            <h2 id="videoTitle"></h2>
+            <div class="meta-sub">
+              <span id="uploader"></span>
+              <span class="sep hidden" id="sepA">·</span>
+              <span id="viewCount"></span>
+            </div>
+            <div class="link-line">
+              <span class="u" id="sourceUrl"></span>
+              <button id="btnCopyUrl" class="link-btn" type="button">复制链接</button>
+            </div>
+          </div>
+        </div>
+        <div id="qualityNotice" class="notice hidden"></div>
+        <div id="galleryGrid" class="gallery-grid hidden"></div>
+        <div id="tabs" class="tabs hidden" role="tablist"></div>
+        <div id="optionList" class="options"></div>
+        <div id="hevcNote" class="compat-note hidden"></div>
+        <div class="action-bar">
+          <div class="save-to">
+            <span class="folder-ic" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+            </span>
+            <div class="save-info">
+              <span class="save-label">保存到</span>
+              <button id="saveDir" class="save-dir" type="button" title="打开下载文件夹">…</button>
+            </div>
+            <button id="btnChangeDir" class="link-btn" type="button">更改</button>
+          </div>
+          <button id="btnDownload" class="primary-btn big" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+            <span id="btnDownloadText">下载所选</span>
+            <span id="selectedHint" class="hint"></span>
+          </button>
+        </div>
+      </section>
+
+      <div class="section-head">
+        <h3>为日常下载准备的工具</h3>
+        <p>本地优先 · 原始画质 · 简洁可控</p>
+      </div>
+      <section class="features">
+        <div class="feat">
+          <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3 4 6v6c0 4.4 3.4 7.6 8 9 4.6-1.4 8-4.6 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg></div>
+          <h4>本地解析，隐私安全</h4>
+          <p>服务只监听 127.0.0.1，解析与下载全部在本机完成，不上传链接和视频。</p>
+        </div>
+        <div class="feat">
+          <div class="feat-ic cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 15 3 3-3 3"/></svg></div>
+          <h4>任务队列与并发</h4>
+          <p>任务持久化、1–4 个同时下载；支持暂停/继续、跨重启断点续传、调整排队顺序与全局限速。</p>
+        </div>
+        <div class="feat">
+          <div class="feat-ic amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></div>
+          <h4>音频 / 封面 / 字幕 / 弹幕</h4>
+          <p>视频、M4A、MP3、封面图一键选；B 站额外支持弹幕 XML 与字幕，抖音支持图集打包 ZIP。</p>
+        </div>
+        <div class="feat">
+          <div class="feat-ic green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg></div>
+          <h4>自选保存目录</h4>
+          <p>默认存到系统「下载」文件夹，可在设置里改成任意目录；重名文件自动加序号，不覆盖原文件。</p>
+        </div>
+      </section>
+
+      <section class="faq">
+        <h3>常见问题</h3>
+        <details>
+          <summary>为什么抖音不用登录就能下无水印原片？</summary>
+          <p>闪下载会读取分享页数据，并用本机 Edge 无头模式打开作品页，截获官方详情接口里的多档码率（最高 2K / 60fps / H.265，其次 1080P / 720P / 540P），全程不调用第三方付费接口。每档选项旁都会标出编码和码率，默认选官方可给的最高画质。</p>
+        </details>
+        <details>
+          <summary>为什么有的抖音视频码率只有几百 kbps？</summary>
+          <p>码率是抖音服务端按画面复杂度动态给的（VBR），不是下载时二次压缩。比如以静态图文、口播为主的视频，2K 60fps 官方最高档实测也只有约 515 kbps；动作多、镜头快的视频码率会明显更高。闪下载只会原样保存官方最高的一档，不会转码降码率；需要重新包装时可选「仅音频 320k MP3」。</p>
+        </details>
+        <details>
+          <summary>B 站 1080P 以上或会员内容怎么下载？</summary>
+          <p>打开「设置 → 账号」点「扫码登录」，用哔哩哔哩 App 扫码确认后，会解锁你账号有权限的 1080P 高码率 / 4K / 60帧 / HDR 档位；登录 cookie 只保存在本机应用数据目录，可随时点「退出登录」清除。也可以在「设置 → 账号 → cookies.txt 路径」手动填入从浏览器导出的 Netscape 格式 <code>cookies.txt</code>（优先生效）。请仅用于个人学习与备份。</p>
+        </details>
+        <details>
+          <summary>下载任务能暂停或关闭应用后继续吗？</summary>
+          <p>可以。任务下载中或排队中都可以点「暂停」；直接关闭应用时未完成的任务会在下次启动后显示为「已暂停」，已下载的 <code>.part</code> 分片会保留，点「继续下载」即从断点续传。直链下载和 yt-dlp 下载都支持断点续传。下载可以在「设置 → 下载」里设置全局限速、代理，在「设置 → 通用」里开启剪贴板监听和最小化到托盘。</p>
+        </details>
+        <details>
+          <summary>下载的文件在哪里？</summary>
+          <p>默认在系统「下载」目录，也可以在结果卡片底部看到当前保存目录并点击「更改」。每个下载任务完成后，可在任务中心点「打开所在文件夹」直接定位。</p>
+        </details>
+        <details>
+          <summary>支持哪些网站？</summary>
+          <p>底层使用 yt-dlp，支持 B 站、YouTube 等 1000+ 站点；抖音做了专门的免登录分享页解析。站内支持 <code>/video/</code>、短链 <code>v.douyin.com</code>、带分享文案的整段文字，B 站支持 BV / av / b23.tv 短链和自动识别多 P 合集。</p>
+        </details>
+        <details>
+          <summary>这个应用参考了哪些开源项目？</summary>
+          <p>交互与功能设计参考了 metube（队列/并发/保存目录）、cobalt（极简粘贴下载）、Douyin_TikTok_Download_API（分享文案提取、抖音无水印与图集）、BiliDown / Bili23-Downloader（B 站分 P、弹幕、字幕），核心代码为独立实现。</p>
+        </details>
+      </section>
+    </main>
+
+    <footer>
+      <b id="footerVer">闪下载 2.2.1</b> · 本地桌面应用 · 仅监听 127.0.0.1 · 请仅用于个人学习与内容备份
+    </footer>
+  </div>
+</div>
 
 <div id="drawerMask" class="mask"></div>
 <aside id="drawer" class="drawer" aria-label="任务中心">
   <div class="drawer-head">
-    <h3>任务中心</h3>
-    <button id="btnClearDone" class="text-btn" type="button">清除已完成</button>
-    <button id="btnCloseDrawer" class="icon-btn" type="button" aria-label="关闭">×</button>
+    <div style="flex:1;min-width:0">
+      <h3>任务中心</h3>
+      <p class="drawer-kicker">下载队列与历史记录</p>
+    </div>
+    <div class="drawer-head-actions">
+      <button id="btnClearDone" class="text-btn" type="button">清除已完成</button>
+      <button id="btnCloseDrawer" class="icon-btn" type="button" aria-label="关闭">×</button>
+    </div>
   </div>
   <div id="drawerSub" class="drawer-sub">加载中…</div>
   <div id="taskList" class="task-list"></div>
 </aside>
 
 <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="设置">
-  <div class="modal-card wide">
+  <div class="modal-card settings-card">
     <div class="modal-head">
-      <h3>设置</h3>
+      <div>
+        <h3>设置</h3>
+        <p class="modal-sub">下载目录、账号、性能与更新</p>
+      </div>
       <button id="btnCloseSettings" class="icon-btn" type="button" aria-label="关闭">×</button>
     </div>
-    <div class="field">
-      <label for="setDownloadDir">保存目录</label>
-      <div class="input-row">
-        <input id="setDownloadDir" class="text-input" type="text" placeholder="点击「浏览…」选择文件夹，或直接输入绝对路径" spellcheck="false">
-        <button id="btnBrowseDir" class="btn-secondary" type="button" style="flex:none">浏览…</button>
-      </div>
-      <div class="desc">点击「浏览…」选择任意文件夹；下载完成的文件会移动到这里，目录不存在会自动创建。</div>
-    </div>
-    <div class="field">
-      <label for="setConcurrency">同时下载数</label>
-      <select id="setConcurrency" class="select-input">
-        <option value="1">1 个（最稳，省带宽）</option>
-        <option value="2">2 个（推荐）</option>
-        <option value="3">3 个</option>
-        <option value="4">4 个（最快）</option>
-      </select>
-    </div>
-    <div class="field">
-      <label>B 站账号（解锁 1080P 高码率 / 4K / 60帧 / HDR）</label>
-      <div class="bili-box">
-        <div class="bili-status" id="biliStatusText">正在检查登录状态…</div>
-        <button id="btnBiliLogin" class="btn-secondary" type="button">扫码登录</button>
-        <button id="btnBiliLogout" class="btn-secondary hidden" type="button">退出登录</button>
-      </div>
-      <div id="biliQrBox" class="qr-box hidden">
-        <img id="biliQrImg" alt="B 站登录二维码">
-        <div class="qr-side">
-          <div id="biliQrStatus">正在生成二维码…</div>
-          <div style="margin-top:8px;color:var(--dim)">打开手机哔哩哔哩 App → 首页左上角「扫一扫」→ 扫码确认登录。二维码约 3 分钟内有效。</div>
-          <button id="btnBiliQrRefresh" class="link-btn" type="button" style="margin-top:8px">刷新二维码</button>
+    <div class="settings-layout">
+      <nav class="settings-nav" aria-label="设置分类">
+        <button class="settings-tab active" data-settings-tab="general" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>
+          <span>通用</span>
+        </button>
+        <button class="settings-tab" data-settings-tab="account" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+          <span>账号</span>
+        </button>
+        <button class="settings-tab" data-settings-tab="download" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="17" cy="17" r="3"/></svg>
+          <span>下载</span>
+        </button>
+        <button class="settings-tab" data-settings-tab="about" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>
+          <span>关于与更新</span>
+        </button>
+      </nav>
+      <div class="settings-content">
+        <div class="settings-pane active" data-settings-pane="general">
+          <h4 class="pane-title">常规</h4>
+          <p class="pane-desc">设置下载文件的保存位置、同时下载数量与桌面体验。</p>
+          <div class="field">
+            <label for="setDownloadDir">保存目录</label>
+            <div class="input-row">
+              <input id="setDownloadDir" class="text-input" type="text" placeholder="点击「浏览…」选择文件夹，或直接输入绝对路径" spellcheck="false">
+              <button id="btnBrowseDir" class="btn-secondary" type="button" style="flex:none">浏览…</button>
+            </div>
+            <div class="desc">点击「浏览…」选择任意文件夹；下载完成的文件会移动到这里，目录不存在会自动创建。</div>
+          </div>
+          <div class="field">
+            <label for="setConcurrency">同时下载数</label>
+            <select id="setConcurrency" class="select-input">
+              <option value="1">1 个（最稳，省带宽）</option>
+              <option value="2">2 个（推荐）</option>
+              <option value="3">3 个</option>
+              <option value="4">4 个（最快）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>桌面体验</label>
+            <div class="check-list">
+              <label class="check-row"><input id="setNotifyDone" type="checkbox"><span>任务完成时发系统通知</span></label>
+              <label class="check-row"><input id="setClipboardWatch" type="checkbox"><span>自动监听剪贴板：复制视频链接后自动填入输入框</span></label>
+              <label class="check-row"><input id="setMinimizeTray" type="checkbox"><span>最小化窗口时收起到系统托盘（下次启动生效）</span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-pane" data-settings-pane="account">
+          <h4 class="pane-title">B 站账号</h4>
+          <p class="pane-desc">扫码登录可解锁你账号有权限的 1080P 高码率 / 4K / 60帧 / HDR 档位；cookie 只保存在本机，可随时退出清除。</p>
+          <div class="field">
+            <label>登录状态</label>
+            <div class="bili-box">
+              <div class="bili-status" id="biliStatusText">正在检查登录状态…</div>
+              <button id="btnBiliLogin" class="btn-secondary" type="button">扫码登录</button>
+              <button id="btnBiliLogout" class="btn-secondary hidden" type="button">退出登录</button>
+            </div>
+            <div id="biliQrBox" class="qr-box hidden">
+              <img id="biliQrImg" alt="B 站登录二维码">
+              <div class="qr-side">
+                <div id="biliQrStatus">正在生成二维码…</div>
+                <div style="margin-top:8px;color:var(--dim)">打开手机哔哩哔哩 App → 首页左上角「扫一扫」→ 扫码确认登录。二维码约 3 分钟内有效。</div>
+                <button id="btnBiliQrRefresh" class="link-btn" type="button" style="margin-top:8px">刷新二维码</button>
+              </div>
+            </div>
+            <div class="desc">扫码成功后 cookie 只保存在本机应用数据目录，用于 yt-dlp 拉取更高码率档位；请仅用于个人学习与备份。</div>
+          </div>
+          <div class="field">
+            <label for="setCookies">cookies.txt 路径（可选，高级）</label>
+            <input id="setCookies" class="text-input" type="text" placeholder="例如 C:\Users\你\Desktop\cookies.txt" spellcheck="false">
+            <div class="desc">优先于扫码登录：用于其它需要登录的站点，或手动导入 Netscape 格式 cookies.txt；留空则使用上方 B 站扫码登录。</div>
+          </div>
+        </div>
+
+        <div class="settings-pane" data-settings-pane="download">
+          <h4 class="pane-title">下载与网络</h4>
+          <p class="pane-desc">控制批量上限、全局限速、代理与解析引擎版本。</p>
+          <div class="field">
+            <label>批量与性能</label>
+            <div class="grid2">
+              <div>
+                <div class="desc" style="margin:0 0 5px">单次批量链接数（1–50）</div>
+                <input id="setBatchLinks" class="text-input" type="number" min="1" max="50" step="1">
+              </div>
+              <div>
+                <div class="desc" style="margin:0 0 5px">单次批量结果数（1–100）</div>
+                <input id="setBatchItems" class="text-input" type="number" min="1" max="100" step="1">
+              </div>
+              <div>
+                <div class="desc" style="margin:0 0 5px">合集一次入队上限（1–100）</div>
+                <input id="setPlaylistJobs" class="text-input" type="number" min="1" max="100" step="1">
+              </div>
+              <div>
+                <div class="desc" style="margin:0 0 5px">全局限速 KB/s（0 = 不限速）</div>
+                <input id="setSpeedLimit" class="text-input" type="number" min="0" max="102400" step="64">
+              </div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="setProxy">代理地址（可选）</label>
+            <input id="setProxy" class="text-input" type="text" placeholder="例如 http://127.0.0.1:7890 或 socks5h://127.0.0.1:1080" spellcheck="false">
+            <div class="desc">留空表示直连。解析、下载、yt-dlp 更新都会走这个代理；本机界面不受影响。</div>
+          </div>
+          <div class="field">
+            <label for="setYtdlpVer">yt-dlp 解析引擎</label>
+            <div class="input-row">
+              <input id="setYtdlpVer" class="text-input" type="text" readonly>
+              <button id="btnUpdateYtdlp" class="btn-secondary" type="button" style="flex:none">检查更新</button>
+            </div>
+            <div class="desc" id="ytdlpDesc">在线检查最新版 yt-dlp，下载后热加载生效，无需重装应用；站点解析失效时可以先点这里试试。</div>
+          </div>
+        </div>
+
+        <div class="settings-pane" data-settings-pane="about">
+          <h4 class="pane-title">更新与日志</h4>
+          <p class="pane-desc">检查应用更新，或查看仅保存在本机的运行日志。</p>
+          <div class="field">
+            <label>应用更新</label>
+            <div class="out-row">
+              <button id="btnAppUpdate" class="btn-secondary" type="button">检查应用更新</button>
+              <button id="btnOpenRelease" class="link-btn hidden" type="button">前往 GitHub 下载新版</button>
+              <span id="appUpdateStatus" class="desc" style="margin:0;color:var(--muted)"></span>
+            </div>
+            <div class="desc">从 GitHub Release 检查新版本；发现更新后可前往发布页下载安装包。</div>
+          </div>
+          <div class="field">
+            <label>运行日志</label>
+            <div class="out-row">
+              <button id="btnShowLogs" class="btn-secondary" type="button">查看运行日志</button>
+              <span class="desc" style="margin:0">解析/下载异常时把日志贴给开发者排查，日志只保存在本机。</span>
+            </div>
+          </div>
+          <div class="credits">借鉴思路：metube（队列/并发）、cobalt（极简交互）、Douyin_TikTok_Download_API（分享文案/图集）、BiliDown / Bili23-Downloader（B 站分 P/弹幕/字幕）。</div>
         </div>
       </div>
-      <div class="desc">扫码成功后 cookie 只保存在本机应用数据目录，用于 yt-dlp 拉取更高码率档位；可随时退出登录清除。请仅用于个人学习与备份。</div>
     </div>
-    <div class="field">
-      <label for="setCookies">cookies.txt 路径（可选，高级）</label>
-      <input id="setCookies" class="text-input" type="text" placeholder="例如 C:\Users\你\Desktop\cookies.txt" spellcheck="false">
-      <div class="desc">优先于扫码登录：用于其它需要登录的站点，或手动导入 Netscape 格式 cookies.txt；留空则使用上方 B 站扫码登录。</div>
-    </div>
-    <div class="field">
-      <label>批量与性能</label>
-      <div class="grid2">
-        <div>
-          <div class="desc" style="margin:0 0 5px">单次批量链接数（1–50）</div>
-          <input id="setBatchLinks" class="text-input" type="number" min="1" max="50" step="1">
-        </div>
-        <div>
-          <div class="desc" style="margin:0 0 5px">单次批量结果数（1–100）</div>
-          <input id="setBatchItems" class="text-input" type="number" min="1" max="100" step="1">
-        </div>
-        <div>
-          <div class="desc" style="margin:0 0 5px">合集一次入队上限（1–100）</div>
-          <input id="setPlaylistJobs" class="text-input" type="number" min="1" max="100" step="1">
-        </div>
-        <div>
-          <div class="desc" style="margin:0 0 5px">全局限速 KB/s（0 = 不限速）</div>
-          <input id="setSpeedLimit" class="text-input" type="number" min="0" max="102400" step="64">
-        </div>
+    <div class="settings-footer">
+      <div id="modalError" class="modal-error hidden"></div>
+      <div id="modalInfo" class="modal-info"></div>
+      <div class="modal-actions">
+        <button id="btnCancelSettings" class="btn-secondary" type="button">取消</button>
+        <button id="btnSaveSettings" class="primary-btn" type="button" style="padding:10px 22px">保存设置</button>
       </div>
     </div>
-    <div class="field">
-      <label for="setProxy">代理地址（可选）</label>
-      <input id="setProxy" class="text-input" type="text" placeholder="例如 http://127.0.0.1:7890 或 socks5h://127.0.0.1:1080" spellcheck="false">
-      <div class="desc">留空表示直连。解析、下载、yt-dlp 更新都会走这个代理；本机界面不受影响。</div>
-    </div>
-    <div class="field">
-      <label>体验</label>
-      <label class="check-row"><input id="setNotifyDone" type="checkbox"><span>任务完成时发系统通知</span></label>
-      <label class="check-row"><input id="setClipboardWatch" type="checkbox"><span>自动监听剪贴板：复制视频链接后自动填入输入框</span></label>
-      <label class="check-row"><input id="setMinimizeTray" type="checkbox"><span>最小化窗口时收起到系统托盘（下次启动生效）</span></label>
-    </div>
-    <div class="field">
-      <label for="setYtdlpVer">yt-dlp 解析引擎</label>
-      <div class="input-row">
-        <input id="setYtdlpVer" class="text-input" type="text" readonly>
-        <button id="btnUpdateYtdlp" class="btn-secondary" type="button" style="flex:none">检查更新</button>
-      </div>
-      <div class="desc" id="ytdlpDesc">在线检查最新版 yt-dlp，下载后热加载生效，无需重装应用；站点解析失效时可以先点这里试试。</div>
-    </div>
-    <div class="field">
-      <label>应用更新与日志</label>
-      <div class="out-row">
-        <button id="btnAppUpdate" class="btn-secondary" type="button">检查应用更新</button>
-        <button id="btnOpenRelease" class="link-btn hidden" type="button">前往 GitHub 下载新版</button>
-        <span id="appUpdateStatus" class="desc" style="margin:0;color:var(--muted)"></span>
-      </div>
-      <div class="out-row">
-        <button id="btnShowLogs" class="btn-secondary" type="button">查看运行日志</button>
-        <span class="desc" style="margin:0">解析/下载异常时把日志贴给开发者排查，日志只保存在本机。</span>
-      </div>
-    </div>
-    <div id="modalError" class="modal-error hidden"></div>
-    <div id="modalInfo" class="modal-info"></div>
-    <div class="modal-actions">
-      <button id="btnCancelSettings" class="btn-secondary" type="button">取消</button>
-      <button id="btnSaveSettings" class="primary-btn" type="button" style="padding:10px 22px">保存设置</button>
-    </div>
-    <div class="credits">借鉴思路：metube（队列/并发）、cobalt（极简交互）、Douyin_TikTok_Download_API（分享文案/图集）、BiliDown / Bili23-Downloader（B 站分 P/弹幕/字幕）。</div>
   </div>
 </div>
 
 <div id="logModal" class="modal top hidden" role="dialog" aria-modal="true" aria-label="运行日志">
   <div class="modal-card wide">
     <div class="modal-head">
-      <h3>运行日志</h3>
+      <div>
+        <h3>运行日志</h3>
+        <p class="modal-sub">仅保存在本机，用于排查解析与下载问题</p>
+      </div>
       <button id="btnCloseLogs" class="icon-btn" type="button" aria-label="关闭">×</button>
     </div>
     <div class="desc" id="logPath" style="color:var(--dim);font-size:12px"></div>
@@ -831,6 +1033,7 @@ footer b{color:#9aa6bc; font-weight:600}
 <div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
 
 <script>
+
 (function(){
   'use strict';
   var $ = function(s, el){ return (el || document).querySelector(s); };
@@ -873,10 +1076,15 @@ footer b{color:#9aa6bc; font-weight:600}
     if (!API_TOKEN) return path;
     return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(API_TOKEN);
   }
+  function shortVersion(v){
+    var s = String(v || '2.2.1');
+    var parts = s.split('.');
+    return parts.length >= 2 ? (parts[0] + '.' + parts[1]) : s;
+  }
   function setVersionLabel(v){
-    var s = v ? String(v) : '2.1';
+    var s = v ? String(v) : '2.2.1';
     var el = $('#appVer');
-    if (el) el.textContent = s.indexOf('2.1') === 0 ? '2.1' : s;
+    if (el) el.textContent = 'v' + shortVersion(s);
     var ft = $('#footerVer');
     if (ft) ft.textContent = '闪下载 ' + s;
   }
@@ -1459,8 +1667,11 @@ footer b{color:#9aa6bc; font-weight:600}
       updateHevcNote();
       return;
     }
-    var text = (opt.kind === 'gallery' ? '打包下载' : '下载所选') + ' · ' + (opt.label || '');
-    if (opt.size) text += ' · ' + fmtSize(opt.size);
+    var mainText = opt.kind === 'gallery' ? '打包下载' : '下载所选';
+    var mainEl = $('#btnDownloadText');
+    if (mainEl) mainEl.textContent = mainText;
+    var text = opt.label || '';
+    if (opt.size) text += (text ? ' · ' : '') + fmtSize(opt.size);
     hint.textContent = text;
     btn.disabled = state.parsing;
     updateHevcNote();
@@ -1774,6 +1985,7 @@ footer b{color:#9aa6bc; font-weight:600}
   }
   function startBiliLogin(){
     stopBiliPolling();
+    switchSettingsTab('account');
     var box = $('#biliQrBox');
     box.classList.remove('hidden');
     $('#biliQrImg').removeAttribute('src');
@@ -1854,6 +2066,16 @@ footer b{color:#9aa6bc; font-weight:600}
     loadLogs();
   }
   function closeLogs(){ $('#logModal').classList.add('hidden'); }
+  function switchSettingsTab(name){
+    $$('.settings-tab').forEach(function(tab){
+      tab.classList.toggle('active', tab.getAttribute('data-settings-tab') === name);
+    });
+    $$('.settings-pane').forEach(function(pane){
+      pane.classList.toggle('active', pane.getAttribute('data-settings-pane') === name);
+    });
+    var content = $('.settings-content');
+    if (content) content.scrollTop = 0;
+  }
   function openSettings(){
     var s = state.settings || {};
     $('#setDownloadDir').value = s.download_dir || '';
@@ -1868,6 +2090,7 @@ footer b{color:#9aa6bc; font-weight:600}
     $('#setClipboardWatch').checked = !!s.clipboard_watch;
     $('#setMinimizeTray').checked = !!s.minimize_to_tray;
     $('#modalError').classList.add('hidden');
+    switchSettingsTab('general');
     $('#biliQrBox').classList.add('hidden');
     stopBiliPolling();
     loadBiliStatus();
@@ -1879,7 +2102,7 @@ footer b{color:#9aa6bc; font-weight:600}
     if (s.disk_free) bits.push('磁盘剩余 <b>' + esc(fmtSize(s.disk_free)) + '</b>');
     bits.push('yt-dlp <b>' + esc(s.yt_dlp || '—') + '</b>');
     bits.push('ffmpeg <b>' + (s.ffmpeg ? '正常' : '缺失') + '</b>');
-    bits.push('版本 <b>v' + esc(s.version || '2.1.0') + '</b>');
+    bits.push('版本 <b>v' + esc(s.version || '2.2.1') + '</b>');
     info.innerHTML = bits.join(' · ');
     $('#setYtdlpVer').value = '当前版本 ' + (s.yt_dlp || '—');
     $('#ytdlpDesc').textContent = '在线检查最新版 yt-dlp，下载后热加载生效，无需重装应用；站点解析失效时可以先点这里试试。';
@@ -2213,6 +2436,15 @@ footer b{color:#9aa6bc; font-weight:600}
     });
 
     $('#btnSettings').addEventListener('click', openSettings);
+    $$('.settings-tab').forEach(function(tab){
+      tab.addEventListener('click', function(){ switchSettingsTab(tab.getAttribute('data-settings-tab')); });
+    });
+    var navHome = $('#navHome');
+    if (navHome) navHome.addEventListener('click', function(){
+      closeDrawer();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setTimeout(function(){ var inp = $('#urlInput'); if (inp) inp.focus(); }, 180);
+    });
     $('#btnCloseSettings').addEventListener('click', closeSettings);
     $('#btnCancelSettings').addEventListener('click', closeSettings);
     $('#btnSaveSettings').addEventListener('click', saveSettings);

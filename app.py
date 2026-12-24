@@ -172,20 +172,25 @@ class DesktopApi:
     """暴露给页面 JS 的桌面能力（window.pywebview.api.xxx）。"""
 
     def __init__(self):
-        self.window = None
+        # 注意：不能叫 self.window。pywebview 的 inject_pywebview 会递归扫描
+        # js_api 上所有非下划线属性，若暴露 window 就会深入 Window/native 对象图，
+        # 触发 COM 跨线程异常与无限递归，导致启动卡顿甚至窗口“未响应”。
+        self._window = None
 
     def choose_folder(self, initial: str = "") -> str:
         """用系统原生的现代文件夹选择框选目录，返回所选路径；取消返回空串。"""
         import webview
 
         try:
+            if self._window is None:
+                return ""
             start = str(initial or "")
             if start and not os.path.isdir(start):
                 start = ""
             dialog_type = getattr(getattr(webview, "FileDialog", None), "FOLDER", None)
             if dialog_type is None:
                 dialog_type = getattr(webview, "FOLDER_DIALOG", 20)
-            res = self.window.create_file_dialog(dialog_type, directory=start)
+            res = self._window.create_file_dialog(dialog_type, directory=start)
             if not res:
                 return ""
             if isinstance(res, (list, tuple)):
@@ -324,13 +329,13 @@ def run_window(url: str) -> int:
         width=1240,
         height=840,
         min_size=(980, 640),
-        background_color="#07090F",
+        background_color="#F4F2ED",
         text_select=True,
         confirm_close=False,
         easy_drag=False,
         js_api=api,
     )
-    api.window = window
+    api._window = window
     window.events.closing += make_closing_guard()
 
     tray_icon = None
