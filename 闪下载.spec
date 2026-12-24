@@ -1,0 +1,58 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller 打包配置：闪下载 2.0 桌面版（onedir，产物输出到 dist\闪下载）。"""
+from PyInstaller.utils.hooks import collect_all
+import imageio_ffmpeg
+
+datas = [("static", "static"), ("assets", "assets")]
+binaries = [(imageio_ffmpeg.get_ffmpeg_exe(), "bin")]
+hiddenimports = []
+
+for pkg in ("yt_dlp", "webview", "pythonnet", "clr_loader", "websocket"):
+    d, b, h = collect_all(pkg)
+    datas += d
+    binaries += b
+    hiddenimports += h
+
+a = Analysis(
+    ["app.py"],
+    pathex=[],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=["tkinter", "matplotlib", "numpy", "PIL"],
+    noarchive=False,
+    optimize=0,
+)
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="闪下载",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon="assets/app.ico",
+    version="tools/version_info.txt",
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="闪下载",
+)

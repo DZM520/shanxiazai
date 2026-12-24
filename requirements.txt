@@ -1,0 +1,11 @@
+# 闪下载 2.0 运行/开发依赖（Python 3.13）
+yt-dlp==2026.12.12
+imageio-ffmpeg==0.8.2
+pywebview==6.2.1
+pythonnet==3.2.1
+clr_loader==0.3.1
+websocket-client==1.9.2
+pillow==13.0.0
+
+# 仅打包时需要
+pyinstaller==6.22.3
