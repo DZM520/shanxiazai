@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller 打包配置：闪下载 2.0 桌面版（onedir，产物输出到 dist\闪下载）。"""
+"""PyInstaller 打包配置：闪下载 2.0 桌面版（onedir，产物输出到 dist\\闪下载）。"""
 from PyInstaller.utils.hooks import collect_all
 import imageio_ffmpeg
 
