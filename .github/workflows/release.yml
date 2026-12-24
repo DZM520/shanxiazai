@@ -19,6 +19,17 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Read version (single source: version.py)
+        shell: pwsh
+        run: |
+          $line = Select-String -Path "version.py" -Pattern '^VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $line) { throw "VERSION not found in version.py" }
+          $ver = $line.Matches[0].Groups[1].Value
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION: $ver" }
+          "APP_VERSION=$ver" >> $env:GITHUB_ENV
+          "RELEASE_TAG=v$ver" >> $env:GITHUB_ENV
+          Write-Host "Version: $ver"
+
       - name: Install dependencies
         shell: pwsh
         run: |
@@ -26,28 +37,40 @@ jobs:
           python -m pip install -r requirements.txt
           python tools\make_icon.py
 
+      - name: Run unit tests (release gate)
+        shell: pwsh
+        run: python -m unittest discover -s tests -v
+
       - name: Build with PyInstaller
         shell: pwsh
-        run: |
-          python -m PyInstaller --noconfirm --clean "闪下载.spec"
+        run: python -m PyInstaller --noconfirm --clean "闪下载.spec"
 
-      - name: Package zip
+      - name: Package zip and SHA256
         shell: pwsh
         run: |
-          Compress-Archive -Path "dist\闪下载" -DestinationPath "ShanXiaZai-2.0.0-win-x64.zip" -CompressionLevel Optimal
-          Get-Item "ShanXiaZai-2.0.0-win-x64.zip" | Select-Object Name,Length
-          Get-FileHash "ShanXiaZai-2.0.0-win-x64.zip" -Algorithm SHA256
+          $asset = "ShanXiaZai-$env:APP_VERSION-win-x64.zip"
+          Compress-Archive -Path "dist\闪下载" -DestinationPath $asset -CompressionLevel Optimal
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+          "$hash  $asset" | Set-Content -Path "$asset.sha256.txt" -Encoding ascii
+          "RELEASE_ASSET=$asset" >> $env:GITHUB_ENV
+          "RELEASE_CHECKSUM=$asset.sha256.txt" >> $env:GITHUB_ENV
+          Get-Item $asset | Select-Object Name,Length
+          Get-Content "$asset.sha256.txt"
 
       - name: Publish GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.0.0"
-          $asset = "ShanXiaZai-2.0.0-win-x64.zip"
+          $tag = $env:RELEASE_TAG
+          $ver = $env:APP_VERSION
+          $asset = $env:RELEASE_ASSET
+          $sum = $env:RELEASE_CHECKSUM
+          $notes = "Windows x64 免安装版（onedir）。解压后运行「闪下载.exe」；首次使用若提示缺少 WebView2，请安装系统 WebView2 运行时。`n`n本次更新（$ver）：`n- B 站扫码登录（解锁高码率 / 4K / 60 帧 / HDR）`n- 任务暂停 / 恢复，退出或重启后跨重启断点续传`n- 异步批量解析进度与取消、任务排序、全局限速、代理、剪贴板监听、完成通知、托盘、日志查看器、应用更新检查`n- 本地接口随机令牌 + Origin 同源校验`n- 发布链路测试门禁，版本号统一来自 version.py"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $asset --title "闪下载 2.0.0" --notes "Windows x64 免安装版（onedir）。解压后运行「闪下载.exe」；首次使用若提示缺少 WebView2，请安装系统 WebView2 运行时。"
+            gh release create $tag $asset $sum --title "闪下载 $ver" --notes $notes
           } else {
-            gh release upload $tag $asset --clobber
+            gh release upload $tag $asset $sum --clobber
+            gh release edit $tag --title "闪下载 $ver" --notes $notes
           }
