@@ -15,10 +15,13 @@ import base64
 import concurrent.futures
 import hashlib
 import http.client
+import http.cookiejar
 import importlib.util
+import io
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -36,8 +39,8 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-APP_NAME = "闪下载"
-VERSION = "2.0.0"
+from version import APP_NAME, APP_REPO, VERSION
+
 APP_DIR = Path(__file__).resolve().parent
 FROZEN = bool(getattr(sys, "frozen", False))
 if FROZEN:
@@ -55,6 +58,9 @@ else:
 THUMB_DIR = DATA_DIR / "jobthumbs"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 JOBS_FILE = DATA_DIR / "jobs.json"
+BILI_COOKIE_FILE = DATA_DIR / "bilibili_cookies.txt"
+BILI_ACCOUNT_FILE = DATA_DIR / "bilibili_account.json"
+API_TOKEN = ""  # bootstrap() 时生成；为空时不校验（仅用于单测直接构造 Handler 的场景）
 
 MOBILE_UA = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 "
@@ -307,7 +313,30 @@ _settings = {
     "download_dir": default_download_dir(),
     "concurrency": 2,
     "cookies_file": "",
+    "batch_links": 10,
+    "batch_items": 24,
+    "playlist_jobs": 30,
+    "speed_limit_kb": 0,
+    "proxy": "",
+    "notify_on_done": True,
+    "clipboard_watch": False,
+    "minimize_to_tray": False,
 }
+
+DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _apply_proxy(proxy: str) -> None:
+    """全局限速/代理：把代理设置应用到 urllib 默认 opener（yt-dlp 另外单独传 proxy）。"""
+    p = (proxy or "").strip()
+    try:
+        if p:
+            handler = urllib.request.ProxyHandler({"http": p, "https": p})
+            urllib.request.install_opener(urllib.request.build_opener(handler))
+        else:
+            urllib.request.install_opener(urllib.request.build_opener())
+    except Exception:
+        traceback.print_exc()
 
 
 def load_settings() -> None:
@@ -325,6 +354,18 @@ def load_settings() -> None:
                     cf = raw.get("cookies_file")
                     if isinstance(cf, str):
                         _settings["cookies_file"] = cf.strip()
+                    for key, lo, hi in (("batch_links", 1, 50), ("batch_items", 1, 100), ("playlist_jobs", 1, 100)):
+                        v = raw.get(key)
+                        if isinstance(v, int) and lo <= v <= hi:
+                            _settings[key] = v
+                    v = raw.get("speed_limit_kb")
+                    if isinstance(v, int) and 0 <= v <= 102400:
+                        _settings["speed_limit_kb"] = v
+                    if isinstance(raw.get("proxy"), str):
+                        _settings["proxy"] = raw["proxy"].strip()
+                    for key in ("notify_on_done", "clipboard_watch", "minimize_to_tray"):
+                        if isinstance(raw.get(key), bool):
+                            _settings[key] = raw[key]
             except Exception:
                 pass
         # 下载目录不存在则尝试创建，失败回退到默认 Downloads
@@ -336,6 +377,8 @@ def load_settings() -> None:
                 Path(_settings["download_dir"]).mkdir(parents=True, exist_ok=True)
             except Exception:
                 pass
+        proxy = _settings.get("proxy", "")
+    _apply_proxy(proxy)
 
 
 def save_settings() -> None:
@@ -358,24 +401,31 @@ def public_settings() -> dict:
         free = shutil.disk_usage(s["download_dir"]).free
     except Exception:
         pass
-    return {
+    out = {
         "download_dir": s["download_dir"],
         "concurrency": s["concurrency"],
         "cookies_file": s["cookies_file"],
+        "batch_links": s["batch_links"],
+        "batch_items": s["batch_items"],
+        "playlist_jobs": s["playlist_jobs"],
+        "speed_limit_kb": s["speed_limit_kb"],
+        "proxy": s["proxy"],
+        "notify_on_done": s["notify_on_done"],
+        "clipboard_watch": s["clipboard_watch"],
+        "minimize_to_tray": s["minimize_to_tray"],
         "disk_free": free,
         "version": VERSION,
         "yt_dlp": YTDLP_VERSION,
         "ffmpeg": bool(FFMPEG_EXE),
     }
+    return out
 
 
 def update_settings(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise UserError("参数格式错误")
     with _settings_lock:
-        new_dir = _settings["download_dir"]
-        new_conc = _settings["concurrency"]
-        new_cookies = _settings["cookies_file"]
+        updated = dict(_settings)
         if "download_dir" in payload:
             d = str(payload.get("download_dir") or "").strip()
             if not d:
@@ -390,7 +440,7 @@ def update_settings(payload: dict) -> dict:
                 probe.unlink()
             except Exception:
                 raise UserError("这个目录不可写，请换一个目录")
-            new_dir = str(p)
+            updated["download_dir"] = str(p)
         if "concurrency" in payload:
             try:
                 c = int(payload.get("concurrency"))
@@ -398,7 +448,7 @@ def update_settings(payload: dict) -> dict:
                 raise UserError("同时下载数无效")
             if not 1 <= c <= 4:
                 raise UserError("同时下载数需在 1–4 之间")
-            new_conc = c
+            updated["concurrency"] = c
         if "cookies_file" in payload:
             cf = str(payload.get("cookies_file") or "").strip()
             if cf:
@@ -406,14 +456,42 @@ def update_settings(payload: dict) -> dict:
                 if not cp.is_file():
                     raise UserError("cookies.txt 文件不存在，请检查路径")
                 cf = str(cp)
-            new_cookies = cf
-        _settings["download_dir"] = new_dir
-        _settings["concurrency"] = new_conc
-        _settings["cookies_file"] = new_cookies
+            updated["cookies_file"] = cf
+        for key, label, lo, hi in (
+            ("batch_links", "单次批量链接数", 1, 50),
+            ("batch_items", "单次批量结果数", 1, 100),
+            ("playlist_jobs", "单次合集入队数", 1, 100),
+        ):
+            if key in payload:
+                try:
+                    v = int(payload.get(key))
+                except Exception:
+                    raise UserError(f"{label}无效")
+                if not lo <= v <= hi:
+                    raise UserError(f"{label}需在 {lo}–{hi} 之间")
+                updated[key] = v
+        if "speed_limit_kb" in payload:
+            try:
+                v = int(payload.get("speed_limit_kb") or 0)
+            except Exception:
+                raise UserError("限速值无效")
+            if not 0 <= v <= 102400:
+                raise UserError("限速需在 0–102400 KB/s 之间（0 表示不限速）")
+            updated["speed_limit_kb"] = v
+        if "proxy" in payload:
+            px = str(payload.get("proxy") or "").strip()
+            if px and not re.match(r"^(https?|socks5h?)://[^\s]+$", px, re.I):
+                raise UserError("代理格式示例：http://127.0.0.1:7890")
+            updated["proxy"] = px
+        for key in ("notify_on_done", "clipboard_watch", "minimize_to_tray"):
+            if key in payload:
+                updated[key] = bool(payload.get(key))
+        _settings.update(updated)
         try:
             atomic_write_json(SETTINGS_FILE, dict(_settings))
         except Exception:
             traceback.print_exc()
+    _apply_proxy(_settings.get("proxy", ""))
     return public_settings()
 
 
@@ -569,6 +647,290 @@ def update_ytdlp() -> dict:
     msg = f"已更新到 {new_version}（{source}）" if reloaded else f"已下载 {latest}，重启应用后生效"
     return {"updated": True, "current": new_version, "previous": current, "latest": latest,
             "source": source, "reloaded": reloaded, "message": msg}
+
+
+# ----------------------------------------------------------------------------
+# B 站扫码登录（保存 Netscape cookie 给 yt-dlp 使用，解锁 1080P 高码率/4K/60帧/HDR）
+# ----------------------------------------------------------------------------
+_bili_lock = threading.RLock()
+_bili_qr_sessions = {}
+_bili_status_cache = {"t": 0.0, "data": None}
+BILI_HEADERS = {
+    "User-Agent": DESKTOP_UA,
+    "Referer": "https://www.bilibili.com/",
+    "Accept": "application/json, text/plain, */*",
+}
+
+
+def _make_cookie_opener(cj=None):
+    cj = cj or http.cookiejar.CookieJar()
+    handlers = [urllib.request.HTTPCookieProcessor(cj)]
+    px = get_settings().get("proxy") or ""
+    if px:
+        handlers.append(urllib.request.ProxyHandler({"http": px, "https": px}))
+    return urllib.request.build_opener(*handlers), cj
+
+
+def _bili_json(url: str, headers: dict = None, opener=None, timeout: int = 8) -> dict:
+    hd = dict(BILI_HEADERS)
+    if headers:
+        hd.update(headers)
+    req = urllib.request.Request(url, headers=hd)
+    op = opener or urllib.request.build_opener()
+    with op.open(req, timeout=timeout) as r:
+        body = r.read().decode("utf-8", "replace")
+    return json.loads(body)
+
+
+def _read_bili_cookie_dict() -> dict:
+    out = {}
+    if not BILI_COOKIE_FILE.is_file():
+        return out
+    try:
+        for line in BILI_COOKIE_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip() or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) >= 7 and parts[5]:
+                out[parts[5]] = parts[6]
+    except Exception:
+        pass
+    return out
+
+
+def _write_bili_cookie_file(cookies: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    exp = int(time.time()) + 30 * 86400
+    lines = ["# Netscape HTTP Cookie File", "# Generated by 闪下载 Bilibili QR login"]
+    for name, value in cookies.items():
+        if not name or value is None:
+            continue
+        lines.append(f".bilibili.com\tTRUE\t/\tFALSE\t{exp}\t{name}\t{value}")
+    tmp = BILI_COOKIE_FILE.with_name(BILI_COOKIE_FILE.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tmp.replace(BILI_COOKIE_FILE)
+
+
+def bili_login_status(force: bool = False) -> dict:
+    """查询 B 站登录态：有 cookie 时请求 nav 接口校验并返回用户名。"""
+    cached = _bili_status_cache.get("data")
+    if not force and cached and time.time() - _bili_status_cache.get("t", 0) < 45:
+        return dict(cached)
+    cookies = _read_bili_cookie_dict()
+    if not cookies.get("SESSDATA"):
+        data = {"logged_in": False, "uname": "", "mid": "", "verified": False, "message": "未登录（当前最高通常 720P/1080P 低码率）"}
+        _bili_status_cache.update({"t": time.time(), "data": data})
+        return dict(data)
+    cookie_hdr = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    try:
+        j = _bili_json("https://api.bilibili.com/x/web-interface/nav", headers={"Cookie": cookie_hdr}, timeout=7)
+        if j.get("code") == 0 and (j.get("data") or {}).get("isLogin"):
+            d = j.get("data") or {}
+            data = {"logged_in": True, "uname": d.get("uname") or "", "mid": str(d.get("mid") or ""),
+                    "vip": bool((d.get("vipStatus") or 0)), "verified": True, "message": "已登录，可解锁高码率/4K/60帧/HDR（取决于账号权限）"}
+        else:
+            data = {"logged_in": False, "uname": "", "mid": "", "verified": True,
+                    "message": "B 站登录已失效，请重新扫码登录"}
+        _bili_status_cache.update({"t": time.time(), "data": data})
+        return dict(data)
+    except Exception as exc:
+        meta = {}
+        try:
+            if BILI_ACCOUNT_FILE.is_file():
+                meta = json.loads(BILI_ACCOUNT_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            meta = {}
+        data = {"logged_in": True, "uname": meta.get("uname") or "", "mid": str(meta.get("mid") or ""),
+                "verified": False, "message": f"已保存登录信息（离线未能校验：{exc}）"}
+        return dict(data)
+
+
+def bili_qr_start() -> dict:
+    try:
+        j = _bili_json("https://passport.bilibili.com/x/passport-login/web/qrcode/generate", timeout=8)
+        if j.get("code") != 0:
+            raise UserError(f"获取登录二维码失败：{j.get('message') or j.get('code')}")
+        d = j.get("data") or {}
+        qr_url = str(d.get("url") or "")
+        key = str(d.get("qrcode_key") or "")
+        if not qr_url or not key:
+            raise UserError("获取登录二维码失败：返回内容为空")
+        import qrcode
+        img = qrcode.make(qr_url)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    except UserError:
+        raise
+    except Exception as exc:
+        raise UserError(f"获取 B 站登录二维码失败：{exc}")
+    with _bili_lock:
+        now = time.time()
+        for k in [k for k, v in _bili_qr_sessions.items() if now - v.get("created", 0) > 600]:
+            _bili_qr_sessions.pop(k, None)
+        _bili_qr_sessions[key] = {"url": qr_url, "created": now}
+    return {"key": key, "qr_url": qr_url, "qr_data_url": "data:image/png;base64," + b64, "expires_in": 180}
+
+
+def bili_qr_poll(key: str) -> dict:
+    if not key:
+        raise UserError("缺少二维码 key")
+    with _bili_lock:
+        if key not in _bili_qr_sessions:
+            return {"status": "expired", "message": "二维码已过期，请重新生成"}
+    try:
+        op, cj = _make_cookie_opener()
+        j = _bili_json(
+            "https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=" + urllib.parse.quote(key),
+            opener=op, timeout=8,
+        )
+        d = j.get("data") or {}
+        sub = d.get("code", j.get("code"))
+        if sub == 0:
+            cookies = {}
+            try:
+                up = urllib.parse.urlparse(str(d.get("url") or ""))
+                for k, v in urllib.parse.parse_qsl(up.query):
+                    if k in ("SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"):
+                        cookies[k] = v
+            except Exception:
+                pass
+            for c in cj:
+                if c.name in ("SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid", "buvid3"):
+                    cookies[c.name] = c.value
+            if not cookies.get("SESSDATA"):
+                return {"status": "error", "message": "登录成功但未拿到 SESSDATA，请重试"}
+            _write_bili_cookie_file(cookies)
+            with _bili_lock:
+                _bili_qr_sessions.pop(key, None)
+            _bili_status_cache.update({"t": 0.0, "data": None})
+            st = bili_login_status(force=True)
+            try:
+                if st.get("logged_in"):
+                    atomic_write_json(BILI_ACCOUNT_FILE, {"uname": st.get("uname") or "", "mid": st.get("mid") or "", "saved_at": now_ts()})
+            except Exception:
+                pass
+            return {"status": "confirmed", "message": "登录成功", "logged_in": True, **st}
+        if sub == 86101:
+            return {"status": "waiting", "message": "请使用哔哩哔哩 App 扫码"}
+        if sub == 86090:
+            return {"status": "scanned", "message": "已扫码，请在手机上确认登录"}
+        if sub == 86038:
+            with _bili_lock:
+                _bili_qr_sessions.pop(key, None)
+            return {"status": "expired", "message": "二维码已过期，请重新生成"}
+        return {"status": "error", "message": j.get("message") or d.get("message") or f"登录状态异常（{sub}）"}
+    except Exception as exc:
+        return {"status": "error", "message": f"查询扫码状态失败：{exc}"}
+
+
+def bili_logout() -> dict:
+    for p in (BILI_COOKIE_FILE, BILI_ACCOUNT_FILE):
+        try:
+            if p.exists():
+                p.unlink()
+        except Exception:
+            pass
+    with _bili_lock:
+        _bili_qr_sessions.clear()
+    _bili_status_cache.update({"t": 0.0, "data": None})
+    return bili_login_status(force=True)
+
+
+# ----------------------------------------------------------------------------
+# 应用自身更新检查 / 日志查看 / 剪贴板读取
+# ----------------------------------------------------------------------------
+def check_app_update() -> dict:
+    url = f"https://api.github.com/repos/{APP_REPO}/releases/latest"
+    req = urllib.request.Request(url, headers={
+        "User-Agent": f"ShanXiaZai/{VERSION}",
+        "Accept": "application/vnd.github+json",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=9) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return {"current": VERSION, "latest": VERSION, "has_update": False, "html_url": f"https://github.com/{APP_REPO}/releases",
+                    "published_at": "", "notes": "", "asset": None, "message": "仓库还没有发布正式版本"}
+        raise UserError(f"检查应用更新失败：GitHub 返回 HTTP {exc.code}")
+    except Exception as exc:
+        raise UserError(f"检查应用更新失败：{exc}")
+    tag = str(data.get("tag_name") or "").strip()
+    latest = tag[1:] if tag.lower().startswith("v") else tag
+    latest = latest or VERSION
+    asset = None
+    for a in data.get("assets") or []:
+        name = str(a.get("name") or "")
+        if name.lower().endswith(".zip") and "win" in name.lower():
+            asset = {"name": name, "size": a.get("size"), "download_url": a.get("browser_download_url"),
+                     "sha256": str(a.get("digest") or "").replace("sha256:", "")}
+            break
+    has_update = _version_key(latest) > _version_key(VERSION)
+    return {
+        "current": VERSION,
+        "latest": latest,
+        "has_update": has_update,
+        "html_url": data.get("html_url") or f"https://github.com/{APP_REPO}/releases/latest",
+        "published_at": data.get("published_at") or "",
+        "notes": str(data.get("body") or "")[:800],
+        "asset": asset,
+        "message": f"发现新版本 v{latest}" if has_update else f"已是最新版本 v{VERSION}",
+    }
+
+
+def read_app_logs(max_lines: int = 300) -> dict:
+    log_path = DATA_DIR / "logs" / "app.log"
+    text = ""
+    if log_path.is_file():
+        try:
+            with open(log_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - 256 * 1024))
+                raw = f.read().decode("utf-8", "replace")
+            lines = raw.splitlines()
+            text = "\n".join(lines[-max_lines:])
+        except Exception as exc:
+            text = f"读取日志失败：{exc}"
+    return {"path": str(log_path), "text": text, "exists": log_path.is_file()}
+
+
+def read_clipboard_text() -> str:
+    """读取 Windows 剪贴板纯文本（用于剪贴板链接监听）；非 Windows 或失败返回空串。"""
+    if os.name != "nt":
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u32 = ctypes.windll.user32
+        k32 = ctypes.windll.kernel32
+        u32.OpenClipboard.argtypes = [wintypes.HWND]
+        u32.OpenClipboard.restype = wintypes.BOOL
+        u32.GetClipboardData.argtypes = [wintypes.UINT]
+        u32.GetClipboardData.restype = ctypes.c_void_p
+        u32.CloseClipboard.restype = wintypes.BOOL
+        k32.GlobalLock.argtypes = [ctypes.c_void_p]
+        k32.GlobalLock.restype = ctypes.c_void_p
+        k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        k32.GlobalUnlock.restype = wintypes.BOOL
+        if not u32.OpenClipboard(None):
+            return ""
+        try:
+            h = u32.GetClipboardData(13)  # CF_UNICODETEXT
+            if not h:
+                return ""
+            ptr = k32.GlobalLock(h)
+            if not ptr:
+                return ""
+            try:
+                return ctypes.wstring_at(ptr)[:8192]
+            finally:
+                k32.GlobalUnlock(h)
+        finally:
+            u32.CloseClipboard()
+    except Exception:
+        return ""
 
 
 # ----------------------------------------------------------------------------
@@ -774,7 +1136,56 @@ def _pick_local_port() -> int:
         s.close()
 
 
-def fetch_douyin_detail_browser(aweme_id: str, timeout: float = 11.0, force_refresh: bool = False):
+_DOUYIN_EDGE_LAST_ERROR = ""
+
+
+def _douyin_set_error(msg: str) -> None:
+    global _DOUYIN_EDGE_LAST_ERROR
+    _DOUYIN_EDGE_LAST_ERROR = msg
+
+
+def fetch_douyin_detail_legacy(aweme_id: str, timeout: float = 4.0):
+    """移动端详情接口（免启动浏览器，快速路径）；接口失效时返回 None。"""
+    if not aweme_id:
+        return None
+    url = f"https://www.iesdouyin.com/web/api/v2/aweme/iteminfo/?item_ids={urllib.parse.quote(str(aweme_id))}"
+    try:
+        req = urllib.request.Request(url, headers={
+            "User-Agent": MOBILE_UA, "Referer": "https://www.douyin.com/", "Accept": "application/json",
+        })
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+        items = data.get("item_list") or []
+        if items and isinstance(items[0], dict):
+            video = items[0].get("video") or {}
+            if video.get("bit_rate"):
+                _edge_log(f"移动端详情接口命中（{len(video.get('bit_rate') or [])} 条码率档）")
+                return video
+    except Exception as exc:
+        _edge_log(f"移动端详情接口不可用: {exc!r}")
+    return None
+
+
+def fetch_douyin_detail_best(aweme_id: str, timeout: float = 8.0, force_refresh: bool = False):
+    """高画质通道：先走移动端详情接口（快），失败再用无头 Edge 兜底；记录明确失败原因。"""
+    _douyin_set_error("")
+    if not force_refresh:
+        with _EDGE_DETAIL_LOCK:
+            hit = _EDGE_DETAIL_CACHE.get(aweme_id)
+            if hit and time.time() - hit[0] < 600:
+                return hit[1]
+    video = fetch_douyin_detail_legacy(aweme_id, timeout=4.0)
+    if video:
+        with _EDGE_DETAIL_LOCK:
+            _EDGE_DETAIL_CACHE[aweme_id] = (time.time(), video)
+        return video
+    video = fetch_douyin_detail_browser(aweme_id, timeout=timeout, force_refresh=force_refresh)
+    if video is None and not _DOUYIN_EDGE_LAST_ERROR:
+        _douyin_set_error("未获取到带码率的详情数据（可能触发抖音风控或登录校验）")
+    return video
+
+
+def fetch_douyin_detail_browser(aweme_id: str, timeout: float = 8.0, force_refresh: bool = False):
     """打开抖音作品页（无头 Edge，复用本机 Cookie），截获 /aweme/v1/web/aweme/detail/ 的 JSON。
 
     返回 aweme_detail.video（含 bit_rate 多档码率列表）；失败返回 None，由调用方回退。
@@ -783,6 +1194,7 @@ def fetch_douyin_detail_browser(aweme_id: str, timeout: float = 11.0, force_refr
     if os.name != "nt" or not aweme_id or not _HAS_WEBSOCKET:
         if os.name == "nt" and not _HAS_WEBSOCKET:
             _edge_log("websocket-client 不可用，跳过高画质抓取")
+            _douyin_set_error("缺少 websocket-client 组件")
         return None
     now = time.time()
     if not force_refresh:
@@ -793,9 +1205,11 @@ def fetch_douyin_detail_browser(aweme_id: str, timeout: float = 11.0, force_refr
     edge = _find_edge_exe()
     if not edge:
         _edge_log("未找到 msedge.exe，跳过高画质抓取")
+        _douyin_set_error("本机未安装 Microsoft Edge")
         return None
     if not _DOUYIN_EDGE_SLOT.acquire(timeout=max(0.5, timeout)):
         _edge_log("等待 Edge 槽位超时")
+        _douyin_set_error("高画质抓取通道正忙，请稍后重试")
         return None
     proc = None
     ws = None
@@ -825,6 +1239,7 @@ def fetch_douyin_detail_browser(aweme_id: str, timeout: float = 11.0, force_refr
                 time.sleep(0.12)
         if not ws_url:
             _edge_log(f"Edge 调试端口未就绪 (port={port}, exit={proc.poll()})")
+            _douyin_set_error("无头 Edge 调试端口未就绪，可能被安全软件拦截")
             return None
         ws = websocket.create_connection(ws_url, timeout=2.0, suppress_origin=True)
         cdp = _CDPClient(ws)
@@ -871,9 +1286,16 @@ def fetch_douyin_detail_browser(aweme_id: str, timeout: float = 11.0, force_refr
         else:
             detail_urls = [u for u in req_urls.values() if "/aweme/" in u]
             _edge_log(f"未截获 detail（tried={len(tried)}, events={len(cdp.events)}, aweme 请求={len(detail_urls)}）")
+            if tried:
+                _douyin_set_error("已打开作品页但未截获高码率详情（可能触发了抖音验证）")
+            elif detail_urls:
+                _douyin_set_error("作品页未返回高画质详情接口")
+            else:
+                _douyin_set_error("无头 Edge 页面未加载出抖音详情请求（可能网络超时）")
         return detail
     except Exception as exc:
         _edge_log(f"高画质抓取异常: {exc!r}")
+        _douyin_set_error(f"无头 Edge 抓取异常：{str(exc)[:80]}")
         return None
     finally:
         try:
@@ -1107,8 +1529,8 @@ def parse_douyin(url: str, force_refresh: bool = False) -> dict:
         tier_urls.append((ratio, label, u))
 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
-    # 后台用无头 Edge 取带签名的详情（含 2K/1080P/720P 多档码率），与三档体积探测并行
-    detail_fut = pool.submit(fetch_douyin_detail_browser, aweme_id, 11.0, force_refresh) if aweme_id else None
+    # 高画质通道：先快速移动端详情接口，再用无头 Edge 兜底（超时缩短为 8s），与三档体积探测并行
+    detail_fut = pool.submit(fetch_douyin_detail_best, aweme_id, 8.0, force_refresh) if aweme_id else None
     futs = {pool.submit(_douyin_probe_size, u): label for _, label, u in tier_urls}
     sizes = {}
     for fut in concurrent.futures.as_completed(futs):
@@ -1121,7 +1543,7 @@ def parse_douyin(url: str, force_refresh: bool = False) -> dict:
     detail_video = None
     if detail_fut is not None:
         try:
-            detail_video = detail_fut.result(timeout=14.0)
+            detail_video = detail_fut.result(timeout=10.5)
         except Exception:
             detail_video = None
     pool.shutdown(wait=False)
@@ -1189,7 +1611,9 @@ def parse_douyin(url: str, force_refresh: bool = False) -> dict:
             "quality_fallback": not high_quality_ok,
             "quality_fallback_reason": (
                 "" if high_quality_ok else
-                "高画质通道暂不可用，已回退到免登录档位（最高 1080P H.264）。可点「重试高画质」重新抓取。"
+                "高画质通道暂不可用，已回退到免登录档位（最高 1080P H.264）。"
+                + (f"原因：{_DOUYIN_EDGE_LAST_ERROR}。" if _DOUYIN_EDGE_LAST_ERROR else "")
+                + "可点「重试高画质」重新抓取，或检查网络/代理后重试。"
             ),
         },
         "internal_options": internal,
@@ -1322,6 +1746,16 @@ def nice_error(exc) -> str:
     return msg[:260] or "解析失败"
 
 
+def _effective_cookie_file() -> str:
+    """用户指定的 cookies.txt 优先；否则用应用内置 B 站扫码登录保存的 cookie。"""
+    cf = get_settings().get("cookies_file") or ""
+    if cf and Path(cf).is_file():
+        return cf
+    if BILI_COOKIE_FILE.is_file():
+        return str(BILI_COOKIE_FILE)
+    return ""
+
+
 def _base_ytdlp_opts() -> dict:
     opts = {
         "quiet": True,
@@ -1334,9 +1768,12 @@ def _base_ytdlp_opts() -> dict:
         "retries": 2,
         "noprogress": True,
     }
-    cf = get_settings().get("cookies_file") or ""
-    if cf and Path(cf).is_file():
+    cf = _effective_cookie_file()
+    if cf:
         opts["cookiefile"] = cf
+    s = get_settings()
+    if s.get("proxy"):
+        opts["proxy"] = s["proxy"]
     return opts
 
 
@@ -1768,20 +2205,24 @@ def _batch_error_text(exc) -> str:
     return msg[:260]
 
 
-def parse_batch(raw_text: str, force_refresh: bool = False) -> dict:
+def parse_batch(raw_text: str, force_refresh: bool = False, progress_cb=None, cancel_event=None) -> dict:
     """多链接批量解析：一次粘贴多条链接/分享文案，逐条解析；遇到合集自动展开为分P条目。
 
-    - 最多接受 MAX_BATCH_LINKS 条链接，展开后最多返回 MAX_BATCH_ITEMS 条结果；
+    - 链接/结果上限来自设置（默认 10 条链接、24 条结果、合集最多展开 20 个分P）；
     - 单条失败不影响其它条目，失败项带 error 文本；
-    - 所有成功项都带有独立 sid，前端可直接用 /api/jobs 入队。
+    - progress_cb 用于异步进度显示，cancel_event 用于中途取消。
     """
     urls = extract_urls(raw_text)
     if not urls:
         raise UserError("没识别到链接，请粘贴视频链接或者 App 的分享文案")
+    s = get_settings()
+    max_links = max(1, int(s.get("batch_links") or MAX_BATCH_LINKS))
+    max_items = max(1, int(s.get("batch_items") or MAX_BATCH_ITEMS))
     truncated = False
-    if len(urls) > MAX_BATCH_LINKS:
-        urls = urls[:MAX_BATCH_LINKS]
+    if len(urls) > max_links:
+        urls = urls[:max_links]
         truncated = True
+    total_links = len(urls)
 
     def work(u: str) -> list:
         try:
@@ -1794,6 +2235,8 @@ def parse_batch(raw_text: str, force_refresh: bool = False) -> dict:
             pl_title = pl.get("title") or (res.get("info") or {}).get("title") or "合集"
             out = []
             for e in entries[:MAX_PLAYLIST_EXPAND]:
+                if cancel_event and cancel_event.is_set():
+                    break
                 e = e or {}
                 entry_url = str(e.get("url") or "")
                 e_title = str(e.get("title") or entry_url)
@@ -1816,18 +2259,140 @@ def parse_batch(raw_text: str, force_refresh: bool = False) -> dict:
                  "title": (res.get("info") or {}).get("title") or u, "result": res}]
 
     items = []
+    done = 0
+    if progress_cb:
+        progress_cb({"phase": "start", "total_links": total_links, "done_links": 0, "partial": 0})
+    results_by_fut = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        for group in pool.map(work, urls):
-            items.extend(group)
-    if len(items) > MAX_BATCH_ITEMS:
-        items = items[:MAX_BATCH_ITEMS]
-        truncated = True
+        futs = [pool.submit(work, u) for u in urls]
+        for fut in concurrent.futures.as_completed(futs):
+            if cancel_event and cancel_event.is_set():
+                for f in futs:
+                    f.cancel()
+                raise UserError("已取消批量解析")
+            results_by_fut[fut] = fut.result()
+            done += 1
+            if progress_cb:
+                progress_cb({"phase": "progress", "total_links": total_links, "done_links": done,
+                             "partial": sum(len(results_by_fut[f]) for f in results_by_fut)})
+    # 按用户原始链接顺序组装结果（as_completed 只用于进度）
+    for fut in futs:
+        if cancel_event and cancel_event.is_set():
+            raise UserError("已取消批量解析")
+        group = results_by_fut.get(fut, [])
+        if len(items) + len(group) > max_items:
+            group = group[:max(0, max_items - len(items))]
+            truncated = True
+        items.extend(group)
+        if len(items) >= max_items:
+            if any(results_by_fut.get(f) for f in futs[futs.index(fut) + 1:]):
+                truncated = True
+            break
+    if cancel_event and cancel_event.is_set():
+        raise UserError("已取消批量解析")
     return {
         "items": items,
         "total": len(items),
         "truncated": truncated,
         "message": f"已解析 {len(items)} 条" + ("（超出上限的部分已省略）" if truncated else ""),
     }
+
+
+_batches_lock = threading.RLock()
+_batches = {}
+_batch_events = {}
+
+
+def _public_batch_state(st: dict) -> dict:
+    out = {k: v for k, v in st.items() if not k.startswith("_")}
+    if out.get("status") == "running" and "items" in out:
+        out = dict(out)
+        out["items"] = []
+    return out
+
+
+def start_batch_parse(raw_text: str) -> dict:
+    urls = extract_urls(raw_text)
+    if not urls:
+        raise UserError("没识别到链接，请粘贴视频链接或者 App 的分享文案")
+    max_links = max(1, int(get_settings().get("batch_links") or MAX_BATCH_LINKS))
+    bid = uuid.uuid4().hex[:12]
+    ev = threading.Event()
+    st = {
+        "id": bid,
+        "status": "running",
+        "total_links": min(len(urls), max_links),
+        "done_links": 0,
+        "items": [],
+        "total": 0,
+        "truncated": len(urls) > max_links,
+        "message": f"正在解析 0/{min(len(urls), max_links)}…",
+        "error": None,
+        "created_at": now_ts(),
+    }
+    with _batches_lock:
+        _batches[bid] = st
+        _batch_events[bid] = ev
+        # 清理 30 分钟前的旧批次
+        cutoff = now_ts() - 1800
+        for k in [k for k, v in _batches.items() if v.get("created_at", 0) < cutoff]:
+            _batches.pop(k, None)
+            _batch_events.pop(k, None)
+
+    def progress_cb(info):
+        with _batches_lock:
+            st = _batches.get(bid)
+            if not st:
+                return
+            st["done_links"] = info.get("done_links", 0)
+            st["total_links"] = info.get("total_links", st["total_links"])
+            st["message"] = f"正在解析 {st['done_links']}/{st['total_links']} 个链接…"
+
+    def run():
+        try:
+            res = parse_batch(raw_text, progress_cb=progress_cb, cancel_event=ev)
+            with _batches_lock:
+                st = _batches.get(bid)
+                if st:
+                    st.update({"status": "done", "items": res["items"], "total": res["total"],
+                               "truncated": res["truncated"], "message": res["message"],
+                               "done_links": st.get("total_links", 0)})
+        except Exception as exc:
+            with _batches_lock:
+                st = _batches.get(bid)
+                if st:
+                    if ev.is_set() or "取消" in str(exc):
+                        st["status"] = "cancelled"
+                        st["error"] = "已取消批量解析"
+                        st["message"] = "已取消批量解析"
+                    else:
+                        st["status"] = "error"
+                        st["error"] = _batch_error_text(exc)
+                        st["message"] = st["error"]
+
+    threading.Thread(target=run, name=f"batch-{bid}", daemon=True).start()
+    return {"batch_id": bid, "state": _public_batch_state(st)}
+
+
+def get_batch_state(batch_id: str) -> dict:
+    with _batches_lock:
+        st = _batches.get(batch_id)
+        if not st:
+            raise UserError("批量解析任务不存在或已过期")
+        return _public_batch_state(st)
+
+
+def cancel_batch_parse(batch_id: str) -> dict:
+    with _batches_lock:
+        st = _batches.get(batch_id)
+        if not st:
+            raise UserError("批量解析任务不存在或已过期")
+        ev = _batch_events.get(batch_id)
+        if ev:
+            ev.set()
+        if st.get("status") == "running":
+            st["message"] = "正在取消批量解析…"
+        return _public_batch_state(st)
 
 
 def finish_media_session(result: dict) -> dict:
@@ -1874,6 +2439,8 @@ def save_jobs(force: bool = False) -> None:
 def public_job(job: dict) -> dict:
     j = dict(job)
     j.pop("thumb_ct", None)
+    j.pop("payload", None)
+    j.pop("pause_requested", None)
     j["has_thumb"] = bool(j.get("has_thumb"))
     if "thumb_url" not in j or j.get("has_thumb"):
         j["thumb_url"] = f"/api/jobthumb/{j['id']}" if j.get("has_thumb") else None
@@ -1910,6 +2477,7 @@ def update_job(job_id: str, force: bool = False, **fields) -> None:
 
 
 def load_jobs() -> None:
+    """启动恢复：把上次退出时排队/下载中的任务恢复成「已暂停」，保留 .part 与 payload 等待继续。"""
     global _jobs
     loaded = []
     if JOBS_FILE.exists():
@@ -1921,15 +2489,19 @@ def load_jobs() -> None:
                         loaded.append(j)
         except Exception:
             loaded = []
-    # 重启后，未完成的任务标记为中断
     changed = False
     for j in loaded:
-        if j.get("status") in ("queued", "running"):
-            j["status"] = "error"
-            j["error"] = "服务重启，任务已中断，请重新下载"
-            j["finished_at"] = j.get("finished_at") or now_ts()
-            changed = True
+        payload = j.get("payload")
+        if isinstance(payload, dict):
+            _payloads[j["id"]] = payload
         j.pop("cancel_requested", None)
+        j.pop("pause_requested", None)
+        if j.get("status") in ("queued", "running"):
+            j["status"] = "paused"
+            j["error"] = None
+            j["speed"] = None
+            j["eta"] = None
+            changed = True
     _jobs = loaded[-200:]
     if changed:
         save_jobs(force=True)
@@ -1990,21 +2562,20 @@ def add_job(sid: str, option_id: str) -> dict:
         "thumb_ct": thumb_ct,
         "thumb_url": f"/api/jobthumb/{job_id}" if has_thumb else None,
     }
+    payload = {
+        "url": sess.get("source_url") or data.get("url") or "",
+        "opt": dict(opt),
+        "engine": sess.get("engine") or "ytdlp",
+        "title": job["title"],
+        "gallery_urls": list(sess.get("gallery_urls") or []),
+    }
+    job["payload"] = payload
     with _jobs_lock:
         _jobs.append(job)
-        _payloads[job_id] = {
-            "url": sess.get("source_url") or data.get("url") or "",
-            "opt": dict(opt),
-            "engine": sess.get("engine") or "ytdlp",
-            "title": job["title"],
-            "gallery_urls": list(sess.get("gallery_urls") or []),
-        }
+        _payloads[job_id] = payload
         save_jobs(force=True)
     _manager_wake.set()
     return public_job(job)
-
-
-MAX_PLAYLIST_JOBS = 30
 
 
 def add_playlist_jobs(entries) -> dict:
@@ -2023,8 +2594,9 @@ def add_playlist_jobs(entries) -> dict:
         cleaned.append({"url": u, "title": str(e.get("title") or u)})
     if not cleaned:
         raise UserError("合集里没有可下载的分P")
-    truncated = len(cleaned) > MAX_PLAYLIST_JOBS
-    cleaned = cleaned[:MAX_PLAYLIST_JOBS]
+    max_jobs = int(get_settings().get("playlist_jobs") or MAX_PLAYLIST_JOBS)
+    truncated = len(cleaned) > max_jobs
+    cleaned = cleaned[:max_jobs]
     added, failed = [], []
     for e in cleaned:
         try:
@@ -2054,6 +2626,9 @@ def _pick_retry_option(data_opts: list, old_opt: dict):
         if o.get("recommended"):
             return o
     return cands[0] if cands else None
+
+
+MAX_PLAYLIST_JOBS = 30
 
 
 def retry_job(job_id: str) -> dict:
@@ -2091,7 +2666,6 @@ def cancel_job(job_id: str) -> dict:
             job["status"] = "cancelled"
             job["error"] = "已取消"
             job["finished_at"] = now_ts()
-            _payloads.pop(job_id, None)
             save_jobs(force=True)
             return public_job(job)
         if job.get("status") == "running":
@@ -2099,9 +2673,75 @@ def cancel_job(job_id: str) -> dict:
             if ev:
                 ev.set()
             job["cancel_requested"] = True
+            job.pop("pause_requested", None)
             save_jobs(force=True)
             return public_job(job)
     raise UserError("任务已结束，无法取消")
+
+
+def pause_job(job_id: str) -> dict:
+    """暂停：排队中直接暂停；下载中通知 worker 保存 .part 后转为 paused。"""
+    with _jobs_lock:
+        job = _get_job(job_id)
+        if not job:
+            raise UserError("任务不存在")
+        st = job.get("status")
+        if st == "queued":
+            job["status"] = "paused"
+            job["error"] = None
+            job["finished_at"] = None
+            save_jobs(force=True)
+            return public_job(job)
+        if st == "running":
+            job["pause_requested"] = True
+            ev = _cancel_events.get(job_id)
+            if ev:
+                ev.set()
+            save_jobs(force=True)
+            return public_job(job)
+    raise UserError("只有排队中或下载中的任务可以暂停")
+
+
+def resume_job(job_id: str) -> dict:
+    """继续/重新下载：沿用原任务 ID 和 temp 里的 .part 续传；没有 payload 时提示重新解析。"""
+    with _jobs_lock:
+        job = _get_job(job_id)
+        if not job:
+            raise UserError("任务不存在")
+        if job.get("status") not in ("paused", "error", "cancelled"):
+            raise UserError("当前状态无需继续")
+        payload = job.get("payload") or _payloads.get(job_id)
+        if not isinstance(payload, dict) or not payload.get("opt"):
+            raise UserError("任务缺少续传数据，请点「重试下载」重新解析")
+        _payloads[job_id] = payload
+        job["status"] = "queued"
+        job["error"] = None
+        job["finished_at"] = None
+        job["started_at"] = None
+        job["speed"] = None
+        job["eta"] = None
+        job["cancel_requested"] = False
+        job.pop("pause_requested", None)
+        save_jobs(force=True)
+    _manager_wake.set()
+    return public_job(job)
+
+
+def reorder_jobs(ids) -> list:
+    """调整排队顺序：ids 按「越靠前越先下载」排列，未列出的排队任务保持原顺序排在后面。"""
+    if not isinstance(ids, list):
+        raise UserError("参数格式错误")
+    with _jobs_lock:
+        queued = [j for j in _jobs if j.get("status") == "queued"]
+        by_id = {j["id"]: j for j in queued}
+        ordered = [by_id[i] for i in ids if i in by_id]
+        seen = {j["id"] for j in ordered}
+        ordered += [j for j in queued if j["id"] not in seen]
+        base = now_ts()
+        for idx, j in enumerate(ordered):
+            j["created_at"] = base + idx * 0.001
+        save_jobs(force=True)
+        return [public_job(j) for j in ordered]
 
 
 def delete_job(job_id: str) -> None:
@@ -2130,6 +2770,7 @@ def clear_finished_jobs() -> int:
         for j in _jobs:
             if j.get("status") in ("done", "error", "cancelled"):
                 removed += 1
+                _payloads.pop(j["id"], None)
                 try:
                     tp = THUMB_DIR / f"{j['id']}.img"
                     if tp.exists():
@@ -2190,6 +2831,10 @@ def _stream_to_file(url: str, dest: Path, job_id: str, cancel_event: threading.E
     part = dest.with_name(dest.name + ".part")
     attempts = max(1, int(retries))
     last_exc = None
+    try:
+        limit_bps = int(get_settings().get("speed_limit_kb") or 0) * 1024
+    except Exception:
+        limit_bps = 0
 
     for attempt in range(1, attempts + 1):
         if cancel_event.is_set():
@@ -2231,6 +2876,13 @@ def _stream_to_file(url: str, dest: Path, job_id: str, cancel_event: threading.E
                         f.write(chunk)
                         downloaded += len(chunk)
                         now = time.time()
+                        if limit_bps > 0:
+                            expected = (downloaded - start_at) / float(limit_bps)
+                            elapsed = now - t0
+                            if expected > elapsed:
+                                if cancel_event.wait(min(5.0, expected - elapsed)):
+                                    raise DownloadCancelled("用户取消")
+                                continue
                         if now - last >= 0.35:
                             last = now
                             pct = pct_from + (pct_to - pct_from) * (downloaded / total if total else 0.5)
@@ -2277,7 +2929,7 @@ def run_direct_job(job_id: str, payload: dict, cancel_event: threading.Event):
     kind = opt.get("kind")
     title = payload.get("title") or "video"
     temp_dir = TEMP_DIR / job_id
-    shutil.rmtree(temp_dir, ignore_errors=True)
+    # 暂停/重启续传：保留 temp 目录里的 .part，不在这里清空
     temp_dir.mkdir(parents=True, exist_ok=True)
     download_dir = Path(get_settings()["download_dir"])
 
@@ -2392,7 +3044,7 @@ def run_ytdlp_job(job_id: str, payload: dict, cancel_event: threading.Event):
     opt = payload["opt"]
     kind = opt.get("kind")
     temp_dir = TEMP_DIR / job_id
-    shutil.rmtree(temp_dir, ignore_errors=True)
+    # 续传：保留 temp 目录里已下载的分片/.part
     temp_dir.mkdir(parents=True, exist_ok=True)
     download_dir = Path(get_settings()["download_dir"])
     if yt_dlp is None:
@@ -2427,14 +3079,20 @@ def run_ytdlp_job(job_id: str, payload: dict, cancel_event: threading.Event):
         "fragment_retries": 3,
         "concurrent_fragment_downloads": 4,
         "windowsfilenames": True,
-        "overwrites": True,
+        "overwrites": False,
+        "continuedl": True,
         "trim_file_name": 120,
     }
     if FFMPEG_EXE:
         opts["ffmpeg_location"] = FFMPEG_EXE
-    cf = get_settings().get("cookies_file") or ""
-    if cf and Path(cf).is_file():
+    cf = _effective_cookie_file()
+    if cf:
         opts["cookiefile"] = cf
+    s = get_settings()
+    if s.get("proxy"):
+        opts["proxy"] = s["proxy"]
+    if int(s.get("speed_limit_kb") or 0) > 0:
+        opts["ratelimit"] = int(s["speed_limit_kb"]) * 1024
 
     if kind == "video":
         opts["format"] = opt.get("selector") or "best"
@@ -2515,7 +3173,9 @@ def run_danmaku_job(job_id: str, payload: dict, cancel_event: threading.Event):
 
 
 def _worker(job_id: str):
-    payload = _payloads.get(job_id) or {}
+    with _jobs_lock:
+        job0 = _get_job(job_id)
+        payload = _payloads.get(job_id) or (job0.get("payload") if job0 else None) or {}
     cancel_event = _cancel_events.get(job_id) or threading.Event()
     _cancel_events[job_id] = cancel_event
     engine = payload.get("engine") or "ytdlp"
@@ -2533,9 +3193,15 @@ def _worker(job_id: str):
         with _jobs_lock:
             job = _get_job(job_id)
             if job:
-                job["status"] = "cancelled"
-                job["error"] = "已取消"
-                job["finished_at"] = now_ts()
+                if job.pop("pause_requested", None):
+                    job["status"] = "paused"
+                    job["error"] = None
+                    job["finished_at"] = None
+                    job["cancel_requested"] = False
+                else:
+                    job["status"] = "cancelled"
+                    job["error"] = "已取消"
+                    job["finished_at"] = now_ts()
                 job["speed"] = None
                 job["eta"] = None
                 save_jobs(force=True)
@@ -2549,11 +3215,17 @@ def _worker(job_id: str):
                 job["finished_at"] = now_ts()
                 job["speed"] = None
                 job["eta"] = None
+                job["cancel_requested"] = False
+                job.pop("pause_requested", None)
                 save_jobs(force=True)
     finally:
-        shutil.rmtree(TEMP_DIR / job_id, ignore_errors=True)
         with _jobs_lock:
-            _payloads.pop(job_id, None)
+            job = _get_job(job_id)
+            st = job.get("status") if job else None
+            if st in ("done", "cancelled"):
+                shutil.rmtree(TEMP_DIR / job_id, ignore_errors=True)
+                _payloads.pop(job_id, None)
+            # paused / error 保留 temp 里的 .part 与 payload，供跨重启继续下载
             _cancel_events.pop(job_id, None)
         _manager_wake.set()
 
@@ -2577,6 +3249,8 @@ def _dispatch_loop():
                     j["speed"] = None
                     j["eta"] = None
                     j["error"] = None
+                    j["cancel_requested"] = False
+                    j.pop("pause_requested", None)
                     jid = j["id"]
                     _cancel_events[jid] = threading.Event()
                     to_start.append(jid)
@@ -2593,7 +3267,7 @@ def _dispatch_loop():
 # HTTP 服务
 # ----------------------------------------------------------------------------
 class Handler(BaseHTTPRequestHandler):
-    server_version = "ShanXiaZai/2.0"
+    server_version = f"ShanXiaZai/{VERSION}"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -2653,6 +3327,29 @@ class Handler(BaseHTTPRequestHandler):
             raise UserError("请求格式错误")
         return data
 
+    def _authorized(self, path: str, q: dict) -> bool:
+        """本地接口保护：随机令牌 + 同源 Origin 校验，防止本机其它网页/程序调用 /api/*。"""
+        if not API_TOKEN or path == "/api/health" or not path.startswith("/api/"):
+            return True
+        tok = self.headers.get("X-SXD-Token") or ""
+        if not tok:
+            tok = (q.get("token") or [""])[0]
+        if not tok or not secrets.compare_digest(str(tok), API_TOKEN):
+            self._error(401, "访问令牌无效，请从闪下载应用窗口打开")
+            return False
+        if self.command in ("POST", "PUT", "DELETE"):
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and origin != "null":
+                host = (self.headers.get("Host") or "").strip().lower()
+                op = urllib.parse.urlparse(origin)
+                if op.scheme != "http" or op.netloc.lower() != host:
+                    self._error(403, "拒绝跨站请求")
+                    return False
+            elif origin == "null":
+                self._error(403, "拒绝跨站请求")
+                return False
+        return True
+
     def _serve_file(self, path: Path, content_type: str, download_name: str = None):
         if not path.is_file():
             self._error(404, "文件不存在")
@@ -2704,11 +3401,26 @@ class Handler(BaseHTTPRequestHandler):
                     "yt_dlp": YTDLP_VERSION, "ffmpeg": bool(FFMPEG_EXE),
                 })
                 return
+            if not self._authorized(path, q):
+                return
             if path == "/api/settings":
                 self._json(200, {"ok": True, "settings": public_settings()})
                 return
             if path == "/api/jobs":
                 self._json(200, {"ok": True, "jobs": list_jobs()})
+                return
+            if path == "/api/bili/status":
+                self._json(200, {"ok": True, **bili_login_status(force=("force" in q))})
+                return
+            if path == "/api/logs":
+                self._json(200, {"ok": True, **read_app_logs()})
+                return
+            if path == "/api/clipboard":
+                self._json(200, {"ok": True, "text": read_clipboard_text()})
+                return
+            if path == "/api/batch/status":
+                bid = (q.get("id") or [""])[0]
+                self._json(200, {"ok": True, **get_batch_state(bid)})
                 return
             m = re.match(r"^/api/thumb/([a-f0-9]{6,32})$", path)
             if m:
@@ -2789,6 +3501,9 @@ class Handler(BaseHTTPRequestHandler):
             self._read_body_bytes()
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+            q = urllib.parse.parse_qs(parsed.query)
+            if not self._authorized(path, q):
+                return
             if path == "/api/parse":
                 data = self._read_json()
                 raw = str(data.get("url") or "")
@@ -2805,6 +3520,46 @@ class Handler(BaseHTTPRequestHandler):
                     raise UserError("请先输入链接或分享文案")
                 res = parse_batch(raw)
                 self._json(200, {"ok": True, **res})
+                return
+            if path == "/api/batch/start":
+                data = self._read_json()
+                raw = str(data.get("url") or "")
+                if not raw.strip():
+                    raise UserError("请先输入链接或分享文案")
+                res = start_batch_parse(raw)
+                self._json(200, {"ok": True, **res})
+                return
+            if path == "/api/batch/cancel":
+                data = self._read_json()
+                res = cancel_batch_parse(str(data.get("id") or ""))
+                self._json(200, {"ok": True, **res})
+                return
+            if path == "/api/bili/qr/start":
+                self._read_json()
+                self._json(200, {"ok": True, **bili_qr_start()})
+                return
+            if path == "/api/bili/qr/poll":
+                data = self._read_json()
+                key = str(data.get("key") or "")
+                self._json(200, {"ok": True, **bili_qr_poll(key)})
+                return
+            if path == "/api/bili/logout":
+                self._read_json()
+                self._json(200, {"ok": True, **bili_logout()})
+                return
+            if path == "/api/app-update":
+                self._read_json()
+                self._json(200, {"ok": True, **check_app_update()})
+                return
+            if path == "/api/app-update/open":
+                self._read_json()
+                webbrowser.open(f"https://github.com/{APP_REPO}/releases/latest")
+                self._json(200, {"ok": True})
+                return
+            if path == "/api/jobs/reorder":
+                data = self._read_json()
+                jobs = reorder_jobs(data.get("ids"))
+                self._json(200, {"ok": True, "jobs": jobs})
                 return
             if path == "/api/playlist-jobs":
                 data = self._read_json()
@@ -2852,6 +3607,16 @@ class Handler(BaseHTTPRequestHandler):
                 job = cancel_job(m.group(1))
                 self._json(200, {"ok": True, "job": job})
                 return
+            m = re.match(r"^/api/jobs/([a-f0-9]{6,32})/pause$", path)
+            if m:
+                job = pause_job(m.group(1))
+                self._json(200, {"ok": True, "job": job})
+                return
+            m = re.match(r"^/api/jobs/([a-f0-9]{6,32})/resume$", path)
+            if m:
+                job = resume_job(m.group(1))
+                self._json(200, {"ok": True, "job": job})
+                return
             m = re.match(r"^/api/jobs/([a-f0-9]{6,32})/retry$", path)
             if m:
                 job = retry_job(m.group(1))
@@ -2892,6 +3657,9 @@ class Handler(BaseHTTPRequestHandler):
             self._read_body_bytes()
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+            q = urllib.parse.parse_qs(parsed.query)
+            if not self._authorized(path, q):
+                return
             if path == "/api/settings":
                 data = self._read_json()
                 settings = update_settings(data)
@@ -2917,6 +3685,9 @@ class Handler(BaseHTTPRequestHandler):
             self._read_body_bytes()
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+            q = urllib.parse.parse_qs(parsed.query)
+            if not self._authorized(path, q):
+                return
             m = re.match(r"^/api/jobs/([a-f0-9]{6,32})$", path)
             if m:
                 delete_job(m.group(1))
@@ -3090,6 +3861,26 @@ def cleanup_temp_all() -> None:
         pass
 
 
+def cleanup_orphan_temps() -> None:
+    """只清理没有对应可恢复任务的临时目录；paused/error 任务的 .part 保留用于跨重启续传。"""
+    try:
+        TEMP_DIR.mkdir(parents=True, exist_ok=True)
+        with _jobs_lock:
+            keep = {j["id"] for j in _jobs if j.get("status") in ("paused", "queued", "running", "error")}
+        for p in TEMP_DIR.iterdir():
+            if p.is_dir() and p.name in keep:
+                continue
+            if p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                try:
+                    p.unlink()
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
 class ApiServer(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
@@ -3097,7 +3888,8 @@ class ApiServer(ThreadingHTTPServer):
 
 def _already_running(host: str, port: int) -> bool:
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/api/health", timeout=1.5) as r:
+        req = urllib.request.Request(f"http://{host}:{port}/api/health")
+        with DIRECT_OPENER.open(req, timeout=1.5) as r:
             j = json.loads(r.read().decode("utf-8"))
             return bool(j.get("ok")) and j.get("app") == APP_NAME
     except Exception:
@@ -3106,12 +3898,16 @@ def _already_running(host: str, port: int) -> bool:
 
 def bootstrap() -> None:
     """初始化数据/配置/任务队列并启动调度线程（桌面窗口版与命令行版共用）。"""
-    global _dispatch_thread
+    global _dispatch_thread, API_TOKEN
     load_settings()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
-    cleanup_temp_all()
+    if "SXD_API_TOKEN" in os.environ:
+        API_TOKEN = os.environ.get("SXD_API_TOKEN") or ""
+    else:
+        API_TOKEN = secrets.token_urlsafe(24)
     load_jobs()
+    cleanup_orphan_temps()
     _manager_stop.clear()
     if _dispatch_thread is None or not _dispatch_thread.is_alive():
         _dispatch_thread = threading.Thread(target=_dispatch_loop, name="dispatcher", daemon=True)
@@ -3143,14 +3939,15 @@ def main():
 
     bootstrap()
 
-    url = f"http://{args.host}:{args.port}/"
+    base_url = f"http://{args.host}:{args.port}/"
+    url = base_url + (f"?token={urllib.parse.quote(API_TOKEN)}" if API_TOKEN else "")
     try:
         server = ApiServer((args.host, args.port), Handler)
     except OSError as exc:
         if _already_running(args.host, args.port):
-            print(f"[{APP_NAME}] 已经在运行：{url}")
+            print(f"[{APP_NAME}] 已经在运行：{base_url}")
             if not args.no_browser:
-                webbrowser.open(url)
+                webbrowser.open(base_url)
             return
         print(f"[{APP_NAME}] 端口 {args.port} 启动失败：{exc}")
         print(f"[{APP_NAME}] 可能被其他程序占用，请换一个端口：python server.py --port 8766")

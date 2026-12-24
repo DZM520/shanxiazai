@@ -14,16 +14,19 @@
 from __future__ import annotations
 
 import ctypes
+import html as _html
 import os
 import socket
+import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
 
 import server
 
-APP_TITLE = "闪下载"
+APP_TITLE = server.APP_NAME
 MUTEX_NAME = "Local\\ShanXiaZai_2_Desktop_SingleInstance"
 HOST = "127.0.0.1"
 PREFERRED_PORT = 8765
@@ -192,6 +195,38 @@ class DesktopApi:
             log("choose_folder 失败:\n" + traceback.format_exc())
             return ""
 
+    def notify(self, title: str = "下载完成", message: str = "") -> bool:
+        """任务完成时的系统通知：Windows 弹出 Toast + 提示音；失败静默回退。"""
+        if os.name != "nt":
+            return False
+        try:
+            ctypes.windll.user32.MessageBeep(0x40)
+        except Exception:
+            pass
+        try:
+            t = _html.escape(str(title or "闪下载")[:80])
+            m = _html.escape(str(message or "")[:240])
+            ps = (
+                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
+                "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null;"
+                "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;"
+                f'$xml.LoadXml(\'<toast><visual><binding template="ToastGeneric"><text>{t}</text><text>{m}</text></binding></visual></toast>\');'
+                "$toast = New-Object Windows.UI.Notifications.ToastNotification $xml;"
+                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('闪下载').Show($toast)"
+            )
+            subprocess.Popen(
+                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=0x08000000,
+            )
+            return True
+        except Exception:
+            log("系统通知失败:\n" + traceback.format_exc())
+            return False
+
+    def get_settings(self) -> dict:
+        return server.public_settings()
+
 
 # ---------------------------------------------------------------------------
 # 桌面窗口
@@ -218,7 +253,7 @@ def make_closing_guard():
                 detail = f"有 {running} 个任务正在下载" + (f"，另有 {queued} 个排队中" if queued else "")
             else:
                 detail = f"有 {queued} 个任务正在排队等待下载"
-            msg = f"{detail}。\n\n现在退出会中断下载，下次打开需要重新下载。\n确定要退出吗？"
+            msg = f"{detail}。\n\n退出会暂停下载，下次打开会保留进度，点「继续」即可续传。\n确定要退出吗？"
             res = ctypes.windll.user32.MessageBoxW(None, msg, APP_TITLE, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2)
             if res == IDYES:
                 return None
@@ -228,6 +263,50 @@ def make_closing_guard():
             return None
 
     return on_closing
+
+
+def _start_tray(window):
+    """最小化到托盘：用 pystray 在后台放一个托盘图标，右键可显示窗口或退出。失败返回 None。"""
+    if os.name != "nt":
+        return None
+    try:
+        import pystray
+        from PIL import Image
+        ico = _icon_path()
+        if not ico or not os.path.isfile(ico):
+            return None
+
+        def on_show(_icon=None, _item=None):
+            try:
+                window.show()
+                window.restore()
+            except Exception:
+                pass
+
+        def on_quit(icon, _item=None):
+            try:
+                icon.stop()
+            except Exception:
+                pass
+            try:
+                window.destroy()
+            except Exception:
+                pass
+
+        image = Image.open(ico)
+        menu = pystray.Menu(
+            pystray.MenuItem("显示主窗口", on_show, default=True),
+            pystray.MenuItem("退出闪下载", on_quit),
+        )
+        icon = pystray.Icon("shanxiazai", image, APP_TITLE, menu)
+        threading.Thread(target=icon.run, name="tray-icon", daemon=True).start()
+        ev = getattr(window.events, "minimized", None)
+        if ev is not None:
+            ev += lambda: window.hide()
+        return icon
+    except Exception:
+        log("启动托盘图标失败（忽略，不影响使用）:\n" + traceback.format_exc())
+        return None
 
 
 def run_window(url: str) -> int:
@@ -254,6 +333,10 @@ def run_window(url: str) -> int:
     api.window = window
     window.events.closing += make_closing_guard()
 
+    tray_icon = None
+    if server.get_settings().get("minimize_to_tray"):
+        tray_icon = _start_tray(window)
+
     started = False
     last_exc = None
     for gui in ("edgechromium", "mshtml"):
@@ -264,9 +347,14 @@ def run_window(url: str) -> int:
             break
         except Exception as exc:
             last_exc = exc
-            log(f"gui={gui} 启动失败:\n" + traceback.format_exc())
+            log(f"gui={gui} 启动失败:\n{traceback.format_exc()}")
             # 如果窗口其实已经创建并正常退出（关闭窗口），pywebview 不会再抛异常；
             # 抛异常通常代表 WebView2 Runtime 缺失或初始化失败，换 mshtml 兜底。
+    if tray_icon is not None:
+        try:
+            tray_icon.stop()
+        except Exception:
+            pass
     if not started and last_exc is not None:
         show_message(
             "窗口启动失败。请确认系统已安装 Microsoft Edge WebView2 Runtime 后重试。\n\n"
@@ -293,7 +381,10 @@ def main() -> int:
         port = pick_port()
         httpd = server.start_server(HOST, port)
         url = f"http://{HOST}:{port}/"
-        log(f"本地服务已启动：{url}")
+        if server.API_TOKEN:
+            import urllib.parse
+            url += "?token=" + urllib.parse.quote(server.API_TOKEN)
+        log(f"本地服务已启动：http://{HOST}:{port}/ (token 已启用)")
         log(f"数据目录：{server.DATA_DIR}")
         log(f"下载目录：{server.get_settings().get('download_dir')}")
         code = run_window(url)

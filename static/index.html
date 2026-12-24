@@ -433,6 +433,23 @@ footer b{color:#9aa6bc; font-weight:600}
 .notice{margin-top:14px; padding:10px 13px; border-radius:11px; display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap; background:rgba(251,191,36,.1); border:1px solid rgba(251,191,36,.32); color:#ffe1a3; font-size:12.5px; line-height:1.55}
 .notice .link-btn{color:#ffd479; flex:none}
 .compat-note{margin-top:10px; padding:9px 12px; border-radius:10px; background:rgba(125,170,255,.08); border:1px solid rgba(125,170,255,.22); color:#b9cdf5; font-size:12px; line-height:1.6}
+.compat-note{margin-top:10px; padding:9px 12px; border-radius:10px; background:rgba(125,170,255,.08); border:1px solid rgba(125,170,255,.22); color:#b9cdf5; font-size:12px; line-height:1.6}
+/* ---------- 2.1 新增：暂停/登录/高级设置/日志 ---------- */
+.st.paused{color:#93c5fd}
+.loading-actions{margin-top:10px; text-align:center}
+.modal.top{z-index:85}
+.modal-card.wide{width:min(640px, 100%)}
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.check-row{display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-size:13px; color:#dbe2f0; cursor:pointer; line-height:1.5}
+.check-row input{margin-top:3px; accent-color:#fe2c55; flex:none}
+.bili-box{display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:11px; background:rgba(255,255,255,.03); border:1px solid var(--line)}
+.bili-status{flex:1; min-width:190px; font-size:12.5px; color:var(--muted); line-height:1.6}
+.bili-status b{color:#e7ecf6; font-weight:600}
+.qr-box{margin-top:10px; padding:12px; border-radius:12px; background:rgba(255,255,255,.04); border:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap}
+.qr-box img{width:150px; height:150px; border-radius:8px; background:#fff; padding:4px; display:block}
+.qr-side{flex:1; min-width:170px; font-size:12.5px; color:var(--muted); line-height:1.7}
+.log-pre{margin:12px 0 0; padding:12px; border-radius:11px; background:#080c14; border:1px solid var(--line); max-height:55vh; overflow:auto; font:12px/1.6 Consolas,Menlo,monospace; color:#c8d2e4; white-space:pre-wrap; word-break:break-all}
+.out-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:8px}
 /* ---------- 响应式 ---------- */
 @media (max-width: 860px){
   .topbar{padding:12px 16px}
@@ -462,6 +479,7 @@ footer b{color:#9aa6bc; font-weight:600}
   .batch-item{align-items:flex-start; flex-wrap:wrap}
   .batch-ops{width:100%; justify-content:flex-end}
   .pl-tools .primary-btn{width:100%}
+  .grid2{grid-template-columns:1fr}
 }
 @media (max-width: 480px){
   .features{grid-template-columns:1fr}
@@ -479,7 +497,7 @@ footer b{color:#9aa6bc; font-weight:600}
       <img src="/logo.png" alt="">
     </span>
     <span>闪下载</span>
-    <span class="ver">2.0</span>
+    <span class="ver" id="appVer">2.1</span>
   </div>
   <div class="top-actions">
     <button id="btnTasks" class="ghost-btn" type="button" title="任务中心">
@@ -512,9 +530,9 @@ footer b{color:#9aa6bc; font-weight:600}
     </div>
     <div class="chips">
       <span class="chip">抖音 2K 原画 · 免登录无水印</span>
-      <span class="chip">B 站高码率优先 + 弹幕 / 字幕</span>
+      <span class="chip">B 站扫码登录 · 4K / 高码率 / 60帧</span>
       <span class="chip">仅音频 320k / 封面</span>
-      <span class="chip">任务队列 · 目录自选</span>
+      <span class="chip">暂停续传 · 批量解析 · 目录自选</span>
     </div>
     <div id="historyWrap" class="history hidden"></div>
   </section>
@@ -535,6 +553,7 @@ footer b{color:#9aa6bc; font-weight:600}
       </div>
     </div>
     <div class="loading-tip"><span class="spinner"></span><span id="loadingText">正在解析链接，马上就好…</span></div>
+    <div class="loading-actions"><button id="btnCancelBatch" class="mini-btn hidden" type="button">取消批量解析</button></div>
   </section>
 
   <section id="batchCard" class="panel hidden">
@@ -625,7 +644,7 @@ footer b{color:#9aa6bc; font-weight:600}
     <div class="feat">
       <div class="feat-ic cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 15 3 3-3 3"/></svg></div>
       <h4>任务队列与并发</h4>
-      <p>借鉴 metube 的队列思路：任务持久化、可设置 1–4 个同时下载、支持取消与重新打开文件夹。</p>
+      <p>任务持久化、1–4 个同时下载；支持暂停/继续、跨重启断点续传、调整排队顺序与全局限速。</p>
     </div>
     <div class="feat">
       <div class="feat-ic amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></div>
@@ -651,7 +670,11 @@ footer b{color:#9aa6bc; font-weight:600}
     </details>
     <details>
       <summary>B 站 1080P 以上或会员内容怎么下载？</summary>
-      <p>未登录时 B 站通常最高给到 1080P。如果需要 4K / 大会员画质或需要登录的视频，先在浏览器导出 Netscape 格式的 <code>cookies.txt</code>，再在「设置 → cookies.txt 路径」里填入文件位置即可。请仅用于个人学习与备份。</p>
+      <p>打开「设置 → B 站账号」点「扫码登录」，用哔哩哔哩 App 扫码确认后，会解锁你账号有权限的 1080P 高码率 / 4K / 60帧 / HDR 档位；登录 cookie 只保存在本机应用数据目录，可随时点「退出登录」清除。也可以在「设置 → cookies.txt 路径」手动填入从浏览器导出的 Netscape 格式 <code>cookies.txt</code>（优先生效）。请仅用于个人学习与备份。</p>
+    </details>
+    <details>
+      <summary>下载任务能暂停或关闭应用后继续吗？</summary>
+      <p>可以。任务下载中或排队中都可以点「暂停」；直接关闭应用时未完成的任务会在下次启动后显示为「已暂停」，已下载的 <code>.part</code> 分片会保留，点「继续下载」即从断点续传。直链下载和 yt-dlp 下载都支持断点续传。下载可以在「设置」里设置全局限速、代理、剪贴板监听和最小化到托盘。</p>
     </details>
     <details>
       <summary>下载的文件在哪里？</summary>
@@ -669,7 +692,7 @@ footer b{color:#9aa6bc; font-weight:600}
 </main>
 
 <footer>
-  <b>闪下载 2.0</b> · 本地桌面应用 · 仅监听 127.0.0.1 · 请仅用于个人学习与内容备份
+  <b id="footerVer">闪下载 2.1</b> · 本地桌面应用 · 仅监听 127.0.0.1 · 请仅用于个人学习与内容备份
 </footer>
 
 <div id="drawerMask" class="mask"></div>
@@ -684,7 +707,7 @@ footer b{color:#9aa6bc; font-weight:600}
 </aside>
 
 <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="设置">
-  <div class="modal-card">
+  <div class="modal-card wide">
     <div class="modal-head">
       <h3>设置</h3>
       <button id="btnCloseSettings" class="icon-btn" type="button" aria-label="关闭">×</button>
@@ -707,9 +730,58 @@ footer b{color:#9aa6bc; font-weight:600}
       </select>
     </div>
     <div class="field">
-      <label for="setCookies">cookies.txt 路径（可选）</label>
+      <label>B 站账号（解锁 1080P 高码率 / 4K / 60帧 / HDR）</label>
+      <div class="bili-box">
+        <div class="bili-status" id="biliStatusText">正在检查登录状态…</div>
+        <button id="btnBiliLogin" class="btn-secondary" type="button">扫码登录</button>
+        <button id="btnBiliLogout" class="btn-secondary hidden" type="button">退出登录</button>
+      </div>
+      <div id="biliQrBox" class="qr-box hidden">
+        <img id="biliQrImg" alt="B 站登录二维码">
+        <div class="qr-side">
+          <div id="biliQrStatus">正在生成二维码…</div>
+          <div style="margin-top:8px;color:var(--dim)">打开手机哔哩哔哩 App → 首页左上角「扫一扫」→ 扫码确认登录。二维码约 3 分钟内有效。</div>
+          <button id="btnBiliQrRefresh" class="link-btn" type="button" style="margin-top:8px">刷新二维码</button>
+        </div>
+      </div>
+      <div class="desc">扫码成功后 cookie 只保存在本机应用数据目录，用于 yt-dlp 拉取更高码率档位；可随时退出登录清除。请仅用于个人学习与备份。</div>
+    </div>
+    <div class="field">
+      <label for="setCookies">cookies.txt 路径（可选，高级）</label>
       <input id="setCookies" class="text-input" type="text" placeholder="例如 C:\Users\你\Desktop\cookies.txt" spellcheck="false">
-      <div class="desc">用于 B 站高画质 / 会员内容或需要登录的站点，从浏览器插件导出的 Netscape 格式 cookies.txt；留空表示不使用。</div>
+      <div class="desc">优先于扫码登录：用于其它需要登录的站点，或手动导入 Netscape 格式 cookies.txt；留空则使用上方 B 站扫码登录。</div>
+    </div>
+    <div class="field">
+      <label>批量与性能</label>
+      <div class="grid2">
+        <div>
+          <div class="desc" style="margin:0 0 5px">单次批量链接数（1–50）</div>
+          <input id="setBatchLinks" class="text-input" type="number" min="1" max="50" step="1">
+        </div>
+        <div>
+          <div class="desc" style="margin:0 0 5px">单次批量结果数（1–100）</div>
+          <input id="setBatchItems" class="text-input" type="number" min="1" max="100" step="1">
+        </div>
+        <div>
+          <div class="desc" style="margin:0 0 5px">合集一次入队上限（1–100）</div>
+          <input id="setPlaylistJobs" class="text-input" type="number" min="1" max="100" step="1">
+        </div>
+        <div>
+          <div class="desc" style="margin:0 0 5px">全局限速 KB/s（0 = 不限速）</div>
+          <input id="setSpeedLimit" class="text-input" type="number" min="0" max="102400" step="64">
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <label for="setProxy">代理地址（可选）</label>
+      <input id="setProxy" class="text-input" type="text" placeholder="例如 http://127.0.0.1:7890 或 socks5h://127.0.0.1:1080" spellcheck="false">
+      <div class="desc">留空表示直连。解析、下载、yt-dlp 更新都会走这个代理；本机界面不受影响。</div>
+    </div>
+    <div class="field">
+      <label>体验</label>
+      <label class="check-row"><input id="setNotifyDone" type="checkbox"><span>任务完成时发系统通知</span></label>
+      <label class="check-row"><input id="setClipboardWatch" type="checkbox"><span>自动监听剪贴板：复制视频链接后自动填入输入框</span></label>
+      <label class="check-row"><input id="setMinimizeTray" type="checkbox"><span>最小化窗口时收起到系统托盘（下次启动生效）</span></label>
     </div>
     <div class="field">
       <label for="setYtdlpVer">yt-dlp 解析引擎</label>
@@ -719,6 +791,18 @@ footer b{color:#9aa6bc; font-weight:600}
       </div>
       <div class="desc" id="ytdlpDesc">在线检查最新版 yt-dlp，下载后热加载生效，无需重装应用；站点解析失效时可以先点这里试试。</div>
     </div>
+    <div class="field">
+      <label>应用更新与日志</label>
+      <div class="out-row">
+        <button id="btnAppUpdate" class="btn-secondary" type="button">检查应用更新</button>
+        <button id="btnOpenRelease" class="link-btn hidden" type="button">前往 GitHub 下载新版</button>
+        <span id="appUpdateStatus" class="desc" style="margin:0;color:var(--muted)"></span>
+      </div>
+      <div class="out-row">
+        <button id="btnShowLogs" class="btn-secondary" type="button">查看运行日志</button>
+        <span class="desc" style="margin:0">解析/下载异常时把日志贴给开发者排查，日志只保存在本机。</span>
+      </div>
+    </div>
     <div id="modalError" class="modal-error hidden"></div>
     <div id="modalInfo" class="modal-info"></div>
     <div class="modal-actions">
@@ -726,6 +810,21 @@ footer b{color:#9aa6bc; font-weight:600}
       <button id="btnSaveSettings" class="primary-btn" type="button" style="padding:10px 22px">保存设置</button>
     </div>
     <div class="credits">借鉴思路：metube（队列/并发）、cobalt（极简交互）、Douyin_TikTok_Download_API（分享文案/图集）、BiliDown / Bili23-Downloader（B 站分 P/弹幕/字幕）。</div>
+  </div>
+</div>
+
+<div id="logModal" class="modal top hidden" role="dialog" aria-modal="true" aria-label="运行日志">
+  <div class="modal-card wide">
+    <div class="modal-head">
+      <h3>运行日志</h3>
+      <button id="btnCloseLogs" class="icon-btn" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="desc" id="logPath" style="color:var(--dim);font-size:12px"></div>
+    <pre id="logText" class="log-pre">加载中…</pre>
+    <div class="modal-actions">
+      <button id="btnRefreshLogs" class="btn-secondary" type="button">刷新</button>
+      <button id="btnCloseLogs2" class="primary-btn" type="button" style="padding:10px 22px">关闭</button>
+    </div>
   </div>
 </div>
 
@@ -755,8 +854,32 @@ footer b{color:#9aa6bc; font-weight:600}
     history: [],
     batch: null,
     batchChecked: {},
-    batchAdded: {}
+    batchAdded: {},
+    batchId: null,
+    batchTimer: null,
+    clipTimer: null,
+    lastClip: '',
+    lastAutoClip: '',
+    biliTimer: null,
+    appUpdate: null
   };
+
+  var API_TOKEN = '';
+  try {
+    API_TOKEN = new URLSearchParams(location.search).get('token') || sessionStorage.getItem('sxd_api_token') || '';
+    if (API_TOKEN) sessionStorage.setItem('sxd_api_token', API_TOKEN);
+  } catch (e) { API_TOKEN = ''; }
+  function authUrl(path){
+    if (!API_TOKEN) return path;
+    return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(API_TOKEN);
+  }
+  function setVersionLabel(v){
+    var s = v ? String(v) : '2.1';
+    var el = $('#appVer');
+    if (el) el.textContent = s.indexOf('2.1') === 0 ? '2.1' : s;
+    var ft = $('#footerVer');
+    if (ft) ft.textContent = '闪下载 ' + s;
+  }
 
   var KIND_META = {
     video:    { label: '视频', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5v-5Z"/></svg>' },
@@ -772,6 +895,7 @@ footer b{color:#9aa6bc; font-weight:600}
   function q(path, opts){
     opts = opts || {};
     var init = { method: opts.method || 'GET', headers: {} };
+    if (API_TOKEN) init.headers['X-SXD-Token'] = API_TOKEN;
     if (opts.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(opts.body);
@@ -780,6 +904,7 @@ footer b{color:#9aa6bc; font-weight:600}
       return res.json().catch(function(){ return null; }).then(function(data){
         if (!res.ok || (data && data.ok === false)) {
           var msg = (data && data.error) || ('请求失败（' + res.status + '）');
+          if (res.status === 401) msg = '访问令牌无效或已过期，请关闭后重新打开闪下载桌面应用';
           throw new Error(msg);
         }
         return data;
@@ -856,8 +981,10 @@ footer b{color:#9aa6bc; font-weight:600}
       $('#resultCard').classList.add('hidden');
       $('#batchCard').classList.add('hidden');
       $('#btnParseText').textContent = (msg && msg.indexOf('批量') >= 0) ? '批量解析中…' : '解析中…';
+      $('#btnCancelBatch').classList.toggle('hidden', !state.batchId);
     } else {
       $('#btnParseText').textContent = '解析';
+      $('#btnCancelBatch').classList.add('hidden');
       updateParseLabel();
     }
     updateActionBar();
@@ -944,6 +1071,8 @@ footer b{color:#9aa6bc; font-weight:600}
     $('#resultCard').classList.add('hidden');
     $('#batchCard').classList.add('hidden');
     state.batch = null;
+    clearBatchTimer();
+    state.batchId = null;
     setLoading(true);
     q('/api/parse', { method: 'POST', body: { url: text } }).then(function(res){
       setLoading(false);
@@ -974,26 +1103,77 @@ footer b{color:#9aa6bc; font-weight:600}
     var v = videoOptions(parsed);
     return v.filter(function(o){ return o.recommended; })[0] || v[0] || null;
   }
+  function clearBatchTimer(){
+    if (state.batchTimer) { clearTimeout(state.batchTimer); state.batchTimer = null; }
+  }
+  function stopBatchPolling(){
+    clearBatchTimer();
+    state.batchId = null;
+  }
+  function finishBatch(res){
+    stopBatchPolling();
+    setLoading(false);
+    state.batch = res;
+    state.batchChecked = {};
+    state.batchAdded = {};
+    (res.items || []).forEach(function(it, i){
+      if (it.ok && recommendedVideo(it.result)) state.batchChecked[i] = true;
+    });
+    renderBatch();
+    addHistory($('#urlInput').value, '批量解析 · ' + (res.total || 0) + ' 条', '批量');
+    document.title = '批量解析 · 闪下载';
+    scrollToEl($('#batchCard'));
+  }
+  function pollBatch(bid){
+    if (state.batchId !== bid) return;
+    q('/api/batch/status?id=' + encodeURIComponent(bid)).then(function(st){
+      if (state.batchId !== bid) return;
+      if (st.status === 'running') {
+        $('#loadingText').textContent = st.message || '正在批量解析…';
+        state.batchTimer = setTimeout(function(){ pollBatch(bid); }, 450);
+        return;
+      }
+      if (st.status === 'done') {
+        finishBatch(st);
+        return;
+      }
+      stopBatchPolling();
+      setLoading(false);
+      showError(st.error || st.message || (st.status === 'cancelled' ? '已取消批量解析' : '批量解析失败，请稍后重试'));
+    }).catch(function(err){
+      if (state.batchId !== bid) return;
+      stopBatchPolling();
+      setLoading(false);
+      showError(err && err.message ? err.message : '批量解析失败，请稍后重试');
+    });
+  }
   function doBatchParse(text, count){
     $('#urlInput').value = text;
     syncInputUi();
     hideError();
+    clearBatchTimer();
+    state.batchId = null;
     setLoading(true, '正在批量解析 ' + count + ' 个链接（合集会自动展开），请稍候…');
-    q('/api/parse-batch', { method: 'POST', body: { url: text } }).then(function(res){
-      setLoading(false);
-      state.batch = res;
-      state.batchChecked = {};
-      state.batchAdded = {};
-      (res.items || []).forEach(function(it, i){
-        if (it.ok && recommendedVideo(it.result)) state.batchChecked[i] = true;
-      });
-      renderBatch();
-      addHistory(text, '批量解析 · ' + (res.total || 0) + ' 条', '批量');
-      document.title = '批量解析 · 闪下载';
-      scrollToEl($('#batchCard'));
+    q('/api/batch/start', { method: 'POST', body: { url: text } }).then(function(res){
+      if (!res.batch_id) throw new Error('启动批量解析失败');
+      state.batchId = res.batch_id;
+      $('#btnCancelBatch').classList.remove('hidden');
+      if (res.state && res.state.message) $('#loadingText').textContent = res.state.message;
+      pollBatch(res.batch_id);
     }).catch(function(err){
+      stopBatchPolling();
       setLoading(false);
       showError(err && err.message ? err.message : '批量解析失败，请稍后重试');
+    });
+  }
+  function cancelBatchParse(){
+    if (!state.batchId) return;
+    var bid = state.batchId;
+    $('#btnCancelBatch').disabled = true;
+    $('#loadingText').textContent = '正在取消批量解析…';
+    q('/api/batch/cancel', { method: 'POST', body: { id: bid } }).catch(function(){}).then(function(){
+      $('#btnCancelBatch').disabled = false;
+      pollBatch(bid);
     });
   }
   function updateBatchButton(){
@@ -1051,7 +1231,7 @@ footer b{color:#9aa6bc; font-weight:600}
       var added = !!state.batchAdded[i];
       var checked = !!state.batchChecked[i] && !!top;
       var thumb = r.has_thumb
-        ? '<img src="/api/thumb/' + encodeURIComponent(r.sid) + '" alt="" loading="lazy" onerror="this.remove()">'
+        ? '<img src="' + authUrl('/api/thumb/' + encodeURIComponent(r.sid)) + '" alt="" loading="lazy" onerror="this.remove()">'
         : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5v-5Z"/></svg>';
       return '<div class="batch-item' + (added ? ' disabled' : '') + '">' +
         '<input type="checkbox" class="batch-check" data-batch-check="' + i + '"' + (checked ? ' checked' : '') + (added || !top ? ' disabled' : '') + ' aria-label="选择第 ' + (i + 1) + ' 条">' +
@@ -1064,7 +1244,8 @@ footer b{color:#9aa6bc; font-weight:600}
     var note = $('#batchNote');
     if (res.truncated) {
       note.classList.remove('hidden');
-      note.textContent = (res.message || '') + ' 单次最多解析 10 条链接、最多 24 个结果。';
+      var bs = state.settings || {};
+      note.textContent = (res.message || '') + ' 单次最多解析 ' + (bs.batch_links || 10) + ' 条链接、最多 ' + (bs.batch_items || 24) + ' 个结果（可在设置里调整）。';
     } else {
       note.classList.add('hidden');
       note.textContent = '';
@@ -1149,7 +1330,7 @@ footer b{color:#9aa6bc; font-weight:600}
     var img = $('#coverImg');
     coverWrap.classList.remove('noimg');
     if (res.has_thumb) {
-      img.src = '/api/thumb/' + encodeURIComponent(res.sid) + '?t=' + Date.now();
+      img.src = authUrl('/api/thumb/' + encodeURIComponent(res.sid) + '?t=' + Date.now());
       img.onerror = function(){ coverWrap.classList.add('noimg'); };
     } else {
       coverWrap.classList.add('noimg');
@@ -1181,7 +1362,7 @@ footer b{color:#9aa6bc; font-weight:600}
       grid.classList.remove('hidden');
       var gh = '';
       for (var i = 0; i < res.gallery_count; i++) {
-        gh += '<img loading="lazy" src="/api/thumb/' + encodeURIComponent(res.sid) + '?gallery=1&i=' + i + '" alt="图集 ' + (i + 1) + '" onerror="this.style.opacity=.15">';
+        gh += '<img loading="lazy" src="' + authUrl('/api/thumb/' + encodeURIComponent(res.sid) + '?gallery=1&i=' + i) + '" alt="图集 ' + (i + 1) + '" onerror="this.style.opacity=.15">';
       }
       grid.innerHTML = gh;
     } else {
@@ -1340,15 +1521,27 @@ footer b{color:#9aa6bc; font-weight:600}
 
   // ---------- 任务中心 ----------
   var pollTimer = null;
+  function notifyDone(j){
+    toast('下载完成：' + shortTitle(j.title, 18), 'ok');
+    if (state.settings && state.settings.notify_on_done === false) return;
+    try {
+      var pv = window.pywebview;
+      if (pv && pv.api && typeof pv.api.notify === 'function') {
+        Promise.resolve(pv.api.notify('下载完成', shortTitle(j.title, 60))).catch(function(){});
+      }
+    } catch (e) {}
+  }
   function refreshJobs(){
     return q('/api/jobs').then(function(data){
+      // 界面按创建时间倒序显示（新任务在上）；队列执行顺序按 created_at 升序，由 reorder 接口调整
       var jobs = (data.jobs || []).slice().sort(function(a, b){ return (b.created_at || 0) - (a.created_at || 0); });
       if (state.jobsLoaded) {
         jobs.forEach(function(j){
           var prev = state.jobStatuses[j.id];
           if (prev && prev !== j.status) {
-            if (j.status === 'done') toast('下载完成：' + shortTitle(j.title, 18), 'ok');
+            if (j.status === 'done') notifyDone(j);
             else if (j.status === 'error' && String(j.error || '').indexOf('取消') < 0) toast('下载失败：' + shortTitle(j.title, 18), 'err');
+            else if (j.status === 'paused' && prev === 'running') toast('已暂停：' + shortTitle(j.title, 18));
           }
         });
       }
@@ -1383,11 +1576,11 @@ footer b{color:#9aa6bc; font-weight:600}
   }
   function jobThumbHtml(j){
     if (j.has_thumb && j.thumb_url) {
-      return '<img src="' + esc(j.thumb_url) + '?t=' + esc(j.created_at || '') + '" alt="" onerror="this.remove()">';
+      return '<img src="' + esc(authUrl(j.thumb_url + '?t=' + encodeURIComponent(j.created_at || ''))) + '" alt="" onerror="this.remove()">';
     }
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5v-5Z"/></svg>';
   }
-  function jobHtml(j){
+  function jobHtml(j, queueIds){
     var opt = j.option || {};
     var status = j.status;
     var pct = Math.max(0, Math.min(100, Number(j.progress) || 0));
@@ -1395,28 +1588,42 @@ footer b{color:#9aa6bc; font-weight:600}
     var meta = '', barCls = '', actions = '', canDelete = false;
     var speedTxt = j.speed ? fmtSpeed(j.speed) : '';
     var etaTxt = j.eta ? ('剩余 ' + fmtEta(j.eta)) : '';
+    var qIdx = queueIds ? queueIds.indexOf(j.id) : -1;
     if (status === 'queued') {
       meta = '<span class="opt-chip">' + esc(kindLabel) + '</span><span class="st queued">排队中</span>';
-      actions = '<button type="button" class="mini-act" data-action="cancel" data-id="' + esc(j.id) + '">取消</button>';
+      actions = '<button type="button" class="mini-act" data-action="pause" data-id="' + esc(j.id) + '">暂停</button>' +
+        '<button type="button" class="mini-act" data-action="cancel" data-id="' + esc(j.id) + '">取消</button>';
+      if (queueIds && queueIds.length > 1 && qIdx >= 0) {
+        if (qIdx > 0) actions += '<button type="button" class="mini-act" data-action="promote" data-id="' + esc(j.id) + '" title="在排队任务中提前一位">提前</button>';
+        if (qIdx < queueIds.length - 1) actions += '<button type="button" class="mini-act" data-action="demote" data-id="' + esc(j.id) + '" title="在排队任务中延后一位">延后</button>';
+      }
       barCls = 'queued';
     } else if (status === 'running') {
       var p = pct > 0 ? ('下载中 ' + Math.round(pct) + '%') : '准备中…';
-      meta = '<span class="opt-chip">' + esc(kindLabel) + '</span><span class="st running">' + (j.cancel_requested ? '正在取消…' : p) + '</span>' +
+      meta = '<span class="opt-chip">' + esc(kindLabel) + '</span><span class="st running">' + (j.cancel_requested ? '正在停止…' : p) + '</span>' +
         (speedTxt ? '<span>' + esc(speedTxt) + '</span>' : '') + (etaTxt ? '<span>' + esc(etaTxt) + '</span>' : '');
-      actions = '<button type="button" class="mini-act danger" data-action="cancel" data-id="' + esc(j.id) + '"' + (j.cancel_requested ? ' disabled' : '') + '>取消</button>';
+      actions = '<button type="button" class="mini-act" data-action="pause" data-id="' + esc(j.id) + '"' + (j.cancel_requested ? ' disabled' : '') + '>暂停</button>' +
+        '<button type="button" class="mini-act danger" data-action="cancel" data-id="' + esc(j.id) + '"' + (j.cancel_requested ? ' disabled' : '') + '>取消</button>';
       barCls = '';
+    } else if (status === 'paused') {
+      meta = '<span class="opt-chip">' + esc(kindLabel) + '</span><span class="st paused">已暂停' + (pct > 0 ? (' ' + Math.round(pct) + '%') : '') + '</span>' +
+        (speedTxt ? '<span>' + esc(speedTxt) + '</span>' : '');
+      actions = '<button type="button" class="mini-act" data-action="resume" data-id="' + esc(j.id) + '">继续下载</button>';
+      barCls = ''; canDelete = true;
     } else if (status === 'done') {
       meta = '<span class="opt-chip">' + esc(kindLabel) + '</span><span class="st done">已完成</span>' + (j.size ? '<span>' + fmtSize(j.size) + '</span>' : '');
       actions = '<button type="button" class="mini-act" data-action="reveal" data-id="' + esc(j.id) + '">打开所在文件夹</button>' +
-        '<a class="mini-act" href="/api/jobs/' + esc(j.id) + '/file">另存一份</a>';
+        '<a class="mini-act" href="' + esc(authUrl('/api/jobs/' + j.id + '/file')) + '">另存一份</a>';
       barCls = 'done'; pct = 100; canDelete = true;
     } else if (status === 'error') {
       meta = '<span class="opt-chip">' + esc(kindLabel) + '</span><span class="st error">' + esc(j.error || '下载失败') + '</span>';
-      actions = '<button type="button" class="mini-act" data-action="retry" data-id="' + esc(j.id) + '">重试下载</button>' +
+      actions = '<button type="button" class="mini-act" data-action="resume" data-id="' + esc(j.id) + '">继续/续传</button>' +
+        '<button type="button" class="mini-act" data-action="retry" data-id="' + esc(j.id) + '">重试下载</button>' +
         '<button type="button" class="mini-act" data-action="reveal" data-id="' + esc(j.id) + '">打开下载目录</button>';
       barCls = 'error'; pct = 100; canDelete = true;
     } else {
       meta = '<span class="opt-chip">' + esc(kindLabel) + '</span><span class="st cancel">已取消</span>';
+      actions = '<button type="button" class="mini-act" data-action="resume" data-id="' + esc(j.id) + '">重新下载</button>';
       barCls = 'queued'; pct = 0; canDelete = true;
     }
     var fileLine = '';
@@ -1438,10 +1645,11 @@ footer b{color:#9aa6bc; font-weight:600}
     var list = $('#taskList');
     var jobs = state.jobs;
     var activeN = jobs.filter(function(j){ return j.status === 'running' || j.status === 'queued'; }).length;
+    var pausedN = jobs.filter(function(j){ return j.status === 'paused'; }).length;
     var doneN = jobs.filter(function(j){ return j.status === 'done'; }).length;
     var sub = $('#drawerSub');
     if (!jobs.length) sub.textContent = '还没有下载任务';
-    else sub.textContent = (activeN ? activeN + ' 个进行中 · ' : '') + doneN + ' 个已完成 · 共 ' + jobs.length + ' 条';
+    else sub.textContent = (activeN ? activeN + ' 个进行中 · ' : '') + (pausedN ? pausedN + ' 个已暂停 · ' : '') + doneN + ' 个已完成 · 共 ' + jobs.length + ' 条';
     var clearBtn = $('#btnClearDone');
     clearBtn.disabled = !jobs.some(function(j){ return j.status === 'done' || j.status === 'error' || j.status === 'cancelled'; });
     if (!jobs.length) {
@@ -1450,7 +1658,11 @@ footer b{color:#9aa6bc; font-weight:600}
         '<p>解析链接后点「下载所选」，任务会出现在这里</p></div>';
       return;
     }
-    list.innerHTML = jobs.map(jobHtml).join('');
+    // 队列实际执行顺序：created_at 升序；界面按新任务在上展示
+    var queueIds = jobs.filter(function(j){ return j.status === 'queued'; })
+      .sort(function(a, b){ return (a.created_at || 0) - (b.created_at || 0); })
+      .map(function(j){ return j.id; });
+    list.innerHTML = jobs.map(function(j){ return jobHtml(j, queueIds); }).join('');
   }
   function openDrawer(){
     state.drawerOpen = true;
@@ -1507,21 +1719,167 @@ footer b{color:#9aa6bc; font-weight:600}
   function loadSettings(){
     return q('/api/settings').then(function(data){
       state.settings = data.settings;
+      setVersionLabel(data.settings.version);
       renderSaveDir();
+      startClipboardWatch();
+    }).catch(function(err){
+      if (err && err.message && err.message.indexOf('令牌') >= 0) showError(err.message);
+    });
+  }
+  function startClipboardWatch(){
+    if (state.clipTimer) { clearInterval(state.clipTimer); state.clipTimer = null; }
+    if (!state.settings || !state.settings.clipboard_watch) return;
+    state.clipTimer = setInterval(checkClipboard, 1700);
+  }
+  function checkClipboard(){
+    if (!state.settings || !state.settings.clipboard_watch) return;
+    q('/api/clipboard').then(function(data){
+      var t = String(data.text || '').trim();
+      if (!t || t === state.lastClip) return;
+      var urls = extractUrls(t);
+      if (!urls.length) return;
+      state.lastClip = t;
+      var cur = $('#urlInput').value.trim();
+      if (cur && cur !== state.lastAutoClip) return;
+      var clip = urls.length === 1 ? urls[0] : t;
+      $('#urlInput').value = clip;
+      state.lastAutoClip = clip;
+      syncInputUi();
+      hideError();
+      toast('已从剪贴板识别到链接，点「解析」即可', 'ok');
     }).catch(function(){});
   }
+  function renderBiliStatus(st){
+    st = st || {};
+    var el = $('#biliStatusText');
+    if (st.logged_in) {
+      el.innerHTML = '<b>' + esc(st.uname || '已登录') + '</b>' + (st.mid ? '（UID ' + esc(st.mid) + '）' : '') +
+        ' · ' + esc(st.message || '已登录');
+    } else {
+      el.textContent = st.message || '未登录';
+    }
+    $('#btnBiliLogin').textContent = st.logged_in ? '重新扫码' : '扫码登录';
+    $('#btnBiliLogout').classList.toggle('hidden', !st.logged_in);
+  }
+  function loadBiliStatus(force){
+    $('#biliStatusText').textContent = '正在检查登录状态…';
+    return q('/api/bili/status' + (force ? '?force=1' : '')).then(function(st){
+      renderBiliStatus(st);
+    }).catch(function(err){
+      $('#biliStatusText').textContent = err.message || '查询 B 站登录状态失败';
+    });
+  }
+  function stopBiliPolling(){
+    if (state.biliTimer) { clearInterval(state.biliTimer); state.biliTimer = null; }
+  }
+  function startBiliLogin(){
+    stopBiliPolling();
+    var box = $('#biliQrBox');
+    box.classList.remove('hidden');
+    $('#biliQrImg').removeAttribute('src');
+    $('#biliQrStatus').textContent = '正在生成二维码…';
+    q('/api/bili/qr/start', { method: 'POST', body: {} }).then(function(res){
+      $('#biliQrImg').src = res.qr_data_url;
+      $('#biliQrStatus').textContent = '请用哔哩哔哩 App 扫码';
+      var key = res.key, started = Date.now();
+      state.biliTimer = setInterval(function(){
+        if (Date.now() - started > 185000) {
+          stopBiliPolling();
+          $('#biliQrStatus').textContent = '二维码已过期，请点「刷新二维码」';
+          return;
+        }
+        q('/api/bili/qr/poll', { method: 'POST', body: { key: key } }).then(function(r){
+          if (r.status === 'waiting') {
+            $('#biliQrStatus').textContent = r.message || '等待扫码…';
+          } else if (r.status === 'scanned') {
+            $('#biliQrStatus').textContent = r.message || '已扫码，请在手机上确认登录';
+          } else if (r.status === 'confirmed') {
+            stopBiliPolling();
+            $('#biliQrStatus').textContent = '登录成功';
+            renderBiliStatus(r);
+            box.classList.add('hidden');
+            toast('B 站登录成功' + (r.uname ? ('：' + r.uname) : ''), 'ok');
+          } else if (r.status === 'expired' || r.status === 'error') {
+            stopBiliPolling();
+            $('#biliQrStatus').textContent = r.message || '二维码已失效，请刷新';
+          }
+        }).catch(function(){});
+      }, 2000);
+    }).catch(function(err){
+      $('#biliQrStatus').textContent = err.message || '生成二维码失败';
+      toast(err.message || '生成二维码失败', 'err');
+    });
+  }
+  function biliLogout(){
+    var btn = $('#btnBiliLogout');
+    btn.disabled = true;
+    q('/api/bili/logout', { method: 'POST', body: {} }).then(function(st){
+      renderBiliStatus(st);
+      $('#biliQrBox').classList.add('hidden');
+      stopBiliPolling();
+      toast('已退出 B 站登录并清除本机 cookie', 'ok');
+    }).catch(function(err){
+      toast(err.message || '退出登录失败', 'err');
+    }).then(function(){ btn.disabled = false; });
+  }
+  function checkAppUpdate(){
+    var btn = $('#btnAppUpdate');
+    var status = $('#appUpdateStatus');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    status.textContent = '正在检查…';
+    q('/api/app-update', { method: 'POST', body: {} }).then(function(res){
+      state.appUpdate = res;
+      status.textContent = (res.message || '') + (res.has_update && res.asset ? ('（安装包 ' + res.asset.name + ' · ' + fmtSize(res.asset.size) + '）') : '');
+      $('#btnOpenRelease').classList.toggle('hidden', !res.has_update);
+      if (res.has_update) toast('发现新版本 v' + res.latest + '，点「前往 GitHub 下载新版」', 'ok');
+    }).catch(function(err){
+      status.textContent = err.message || '检查更新失败';
+      toast(err.message || '检查更新失败', 'err');
+    }).then(function(){ btn.disabled = false; });
+  }
+  function loadLogs(){
+    var pre = $('#logText');
+    pre.textContent = '加载中…';
+    q('/api/logs').then(function(res){
+      $('#logPath').textContent = '日志文件：' + (res.path || '');
+      pre.textContent = res.exists ? (res.text || '（日志为空）') : '还没有日志文件（开发模式运行或尚未产生日志）';
+      pre.scrollTop = pre.scrollHeight;
+    }).catch(function(err){
+      pre.textContent = '读取日志失败：' + (err.message || '未知错误');
+    });
+  }
+  function openLogs(){
+    $('#logModal').classList.remove('hidden');
+    loadLogs();
+  }
+  function closeLogs(){ $('#logModal').classList.add('hidden'); }
   function openSettings(){
     var s = state.settings || {};
     $('#setDownloadDir').value = s.download_dir || '';
     $('#setConcurrency').value = String(s.concurrency || 2);
     $('#setCookies').value = s.cookies_file || '';
+    $('#setBatchLinks').value = String(s.batch_links || 10);
+    $('#setBatchItems').value = String(s.batch_items || 24);
+    $('#setPlaylistJobs').value = String(s.playlist_jobs || 30);
+    $('#setSpeedLimit').value = String(s.speed_limit_kb || 0);
+    $('#setProxy').value = s.proxy || '';
+    $('#setNotifyDone').checked = s.notify_on_done !== false;
+    $('#setClipboardWatch').checked = !!s.clipboard_watch;
+    $('#setMinimizeTray').checked = !!s.minimize_to_tray;
     $('#modalError').classList.add('hidden');
+    $('#biliQrBox').classList.add('hidden');
+    stopBiliPolling();
+    loadBiliStatus();
+    $('#appUpdateStatus').textContent = '';
+    $('#btnOpenRelease').classList.add('hidden');
+    $('#btnAppUpdate').disabled = false;
     var info = $('#modalInfo');
     var bits = [];
     if (s.disk_free) bits.push('磁盘剩余 <b>' + esc(fmtSize(s.disk_free)) + '</b>');
     bits.push('yt-dlp <b>' + esc(s.yt_dlp || '—') + '</b>');
     bits.push('ffmpeg <b>' + (s.ffmpeg ? '正常' : '缺失') + '</b>');
-    bits.push('版本 <b>v' + esc(s.version || '2.0.0') + '</b>');
+    bits.push('版本 <b>v' + esc(s.version || '2.1.0') + '</b>');
     info.innerHTML = bits.join(' · ');
     $('#setYtdlpVer').value = '当前版本 ' + (s.yt_dlp || '—');
     $('#ytdlpDesc').textContent = '在线检查最新版 yt-dlp，下载后热加载生效，无需重装应用；站点解析失效时可以先点这里试试。';
@@ -1555,18 +1913,32 @@ footer b{color:#9aa6bc; font-weight:600}
       btn.textContent = '检查更新';
     });
   }
-  function closeSettings(){ $('#settingsModal').classList.add('hidden'); }
+  function closeSettings(){
+    stopBiliPolling();
+    $('#biliQrBox').classList.add('hidden');
+    $('#settingsModal').classList.add('hidden');
+  }
   function saveSettings(){
     var errEl = $('#modalError');
     errEl.classList.add('hidden');
     var payload = {
       download_dir: $('#setDownloadDir').value.trim(),
       concurrency: parseInt($('#setConcurrency').value, 10),
-      cookies_file: $('#setCookies').value.trim()
+      cookies_file: $('#setCookies').value.trim(),
+      batch_links: parseInt($('#setBatchLinks').value, 10),
+      batch_items: parseInt($('#setBatchItems').value, 10),
+      playlist_jobs: parseInt($('#setPlaylistJobs').value, 10),
+      speed_limit_kb: parseInt($('#setSpeedLimit').value, 10) || 0,
+      proxy: $('#setProxy').value.trim(),
+      notify_on_done: $('#setNotifyDone').checked,
+      clipboard_watch: $('#setClipboardWatch').checked,
+      minimize_to_tray: $('#setMinimizeTray').checked
     };
     q('/api/settings', { method: 'PUT', body: payload }).then(function(data){
       state.settings = data.settings;
+      setVersionLabel(data.settings.version);
       renderSaveDir();
+      startClipboardWatch();
       closeSettings();
       toast('设置已保存', 'ok');
     }).catch(function(err){
@@ -1591,6 +1963,7 @@ footer b{color:#9aa6bc; font-weight:600}
     state.batch = null;
     state.batchChecked = {};
     state.batchAdded = {};
+    state.lastAutoClip = '';
     document.title = '闪下载 · 本地视频下载器';
     $('#urlInput').focus();
   }
@@ -1634,6 +2007,7 @@ footer b{color:#9aa6bc; font-weight:600}
     $('#urlInput').addEventListener('input', syncInputUi);
     $('#btnClear').addEventListener('click', clearInput);
     $('#btnPaste').addEventListener('click', pasteFromClipboard);
+    $('#btnCancelBatch').addEventListener('click', cancelBatchParse);
 
     $('#batchList').addEventListener('change', function(e){
       var cb = e.target.closest('[data-batch-check]');
@@ -1786,6 +2160,39 @@ footer b{color:#9aa6bc; font-weight:600}
       var id = el.getAttribute('data-id');
       if (action === 'cancel') {
         q('/api/jobs/' + id + '/cancel', { method: 'POST', body: {} }).then(function(){ refreshJobs(); }).catch(function(err){ toast(err.message, 'err'); });
+      } else if (action === 'pause') {
+        el.disabled = true;
+        q('/api/jobs/' + id + '/pause', { method: 'POST', body: {} }).then(function(){
+          refreshJobs();
+        }).catch(function(err){
+          toast(err.message || '暂停失败', 'err');
+          el.disabled = false;
+        });
+      } else if (action === 'resume') {
+        el.disabled = true;
+        q('/api/jobs/' + id + '/resume', { method: 'POST', body: {} }).then(function(){
+          toast('已继续下载（保留已下载进度）', 'ok');
+          refreshJobs();
+        }).catch(function(err){
+          toast(err.message || '继续下载失败', 'err');
+          el.disabled = false;
+        });
+      } else if (action === 'promote' || action === 'demote') {
+        var qids = state.jobs.filter(function(j){ return j.status === 'queued'; })
+          .sort(function(a, b){ return (a.created_at || 0) - (b.created_at || 0); })
+          .map(function(j){ return j.id; });
+        var idx = qids.indexOf(id);
+        if (idx >= 0) {
+          var target = action === 'promote' ? idx - 1 : idx + 1;
+          if (target >= 0 && target < qids.length) {
+            var tmp = qids[target]; qids[target] = qids[idx]; qids[idx] = tmp;
+            el.disabled = true;
+            q('/api/jobs/reorder', { method: 'POST', body: { ids: qids } }).then(function(){ refreshJobs(); }).catch(function(err){
+              toast(err.message || '调整顺序失败', 'err');
+              el.disabled = false;
+            });
+          }
+        }
       } else if (action === 'retry') {
         el.disabled = true;
         q('/api/jobs/' + id + '/retry', { method: 'POST', body: {} }).then(function(){
@@ -1810,6 +2217,18 @@ footer b{color:#9aa6bc; font-weight:600}
     $('#btnCancelSettings').addEventListener('click', closeSettings);
     $('#btnSaveSettings').addEventListener('click', saveSettings);
     $('#btnUpdateYtdlp').addEventListener('click', updateYtdlp);
+    $('#btnBiliLogin').addEventListener('click', startBiliLogin);
+    $('#btnBiliQrRefresh').addEventListener('click', startBiliLogin);
+    $('#btnBiliLogout').addEventListener('click', biliLogout);
+    $('#btnAppUpdate').addEventListener('click', checkAppUpdate);
+    $('#btnOpenRelease').addEventListener('click', function(){
+      q('/api/app-update/open', { method: 'POST', body: {} }).catch(function(err){ toast(err.message || '打开失败', 'err'); });
+    });
+    $('#btnShowLogs').addEventListener('click', openLogs);
+    $('#btnCloseLogs').addEventListener('click', closeLogs);
+    $('#btnCloseLogs2').addEventListener('click', closeLogs);
+    $('#btnRefreshLogs').addEventListener('click', loadLogs);
+    $('#logModal').addEventListener('click', function(e){ if (e.target === $('#logModal')) closeLogs(); });
     $('#btnBrowseDir').addEventListener('click', function(){
       var inp = $('#setDownloadDir');
       var btn = $('#btnBrowseDir');
@@ -1828,7 +2247,8 @@ footer b{color:#9aa6bc; font-weight:600}
 
     document.addEventListener('keydown', function(e){
       if (e.key === 'Escape') {
-        if (!$('#settingsModal').classList.contains('hidden')) closeSettings();
+        if (!$('#logModal').classList.contains('hidden')) closeLogs();
+        else if (!$('#settingsModal').classList.contains('hidden')) closeSettings();
         else if (state.drawerOpen) closeDrawer();
       }
     });

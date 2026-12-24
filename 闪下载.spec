@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller 打包配置：闪下载 2.0 桌面版（onedir，产物输出到 dist\\闪下载）。"""
+"""PyInstaller 打包配置：闪下载 2.1 桌面版（onedir，产物输出到 dist\\闪下载）。"""
 from PyInstaller.utils.hooks import collect_all
 import imageio_ffmpeg
 
@@ -7,7 +7,7 @@ datas = [("static", "static"), ("assets", "assets")]
 binaries = [(imageio_ffmpeg.get_ffmpeg_exe(), "bin")]
 hiddenimports = []
 
-for pkg in ("yt_dlp", "webview", "pythonnet", "clr_loader", "websocket"):
+for pkg in ("yt_dlp", "webview", "pythonnet", "clr_loader", "websocket", "PIL", "pystray", "qrcode"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b
@@ -22,7 +22,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib", "numpy", "PIL"],
+    excludes=["tkinter", "matplotlib", "numpy"],
     noarchive=False,
     optimize=0,
 )
