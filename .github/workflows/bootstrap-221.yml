@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $url = 'https://aka.doubaocdn.com/s/E6VgYiNgaC'
+          $url = 'https://aka.doubaocdn.com/s/9SYjmYjmUI'
           $zip = Join-Path $env:RUNNER_TEMP 'shanxiazai-2.2.1-source.zip'
           & curl.exe -L -S -f --retry 3 --retry-delay 2 -A 'Mozilla/5.0' -o $zip $url
           if ($LASTEXITCODE -ne 0) { throw "curl failed with exit code $LASTEXITCODE" }
@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $expected = 'c4117bf23243bc4c5467f1924e326926f43ad0611b893b18091cb15c7fa48e20'
+          $expected = '4c08250f0d870d852bb330b5b08fca38e421e109b6f5283002f0dda7b66789ab'
           $zip = Join-Path $env:RUNNER_TEMP 'shanxiazai-2.2.1-source.zip'
           $extract = Join-Path $env:RUNNER_TEMP 'shanxiazai-221-extract'
           $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
