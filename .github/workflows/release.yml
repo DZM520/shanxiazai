@@ -66,7 +66,7 @@ jobs:
           $ver = $env:APP_VERSION
           $asset = $env:RELEASE_ASSET
           $sum = $env:RELEASE_CHECKSUM
-          $notes = "Windows x64 免安装版，解压后运行「闪下载.exe」。`n`n本次更新（$ver）：`n- 精简界面：移除首页功能卡片与常见问题，压缩设置项和操作提示，只保留必要控件与文字`n- 主页批量：B 站 UP 主 / 合集、YouTube 频道 / 播放列表等一键入队`n- 小红书 / 抖音主页（实验性，需在设置中登录，最多 50 条）"
+          $notes = "Windows x64 免安装版，解压后运行「闪下载.exe」。`n`n本次更新（$ver）：`n- 快手单条无水印解析：按分辨率保留最高码率档，支持 MP3 与封面`n- 合集 / 主页自动按标题建子文件夹，支持文件名模板 {title} {author} {platform} {quality} {date} {index}`n- 已下载档案：单条 / 批量 / 合集显示已下载标记，合集入队默认跳过已下载，可在设置中清除记录`n- 主页抓取与合集入队改为异步：实时进度、可取消、支持失败项重试`n- 输入框支持拖入 TXT / 纯文本链接批量导入`n- 安装版应用内更新：下载进度、SHA256 校验、重启并自动替换安装"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag $asset $sum --title "闪下载 $ver" --notes $notes
