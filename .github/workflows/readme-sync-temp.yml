@@ -1,0 +1,30 @@
+name: Sync README Temp
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/readme-sync-trigger"
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Overlay README
+        run: |
+          set -e
+          curl -fsSL -o README.md "https://aka.doubaocdn.com/s/Uj3ADHwRpS"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "docs: 优化 README 版面与功能总览"
+            git push
+          fi
