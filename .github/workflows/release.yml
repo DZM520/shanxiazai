@@ -66,7 +66,7 @@ jobs:
           $ver = $env:APP_VERSION
           $asset = $env:RELEASE_ASSET
           $sum = $env:RELEASE_CHECKSUM
-          $notes = "Windows x64 免安装版，解压后运行「闪下载.exe」。`n`n本次更新（$ver）：`n- 快手单条无水印解析：按分辨率保留最高码率档，支持 MP3 与封面`n- 合集 / 主页自动按标题建子文件夹，支持文件名模板 {title} {author} {platform} {quality} {date} {index}`n- 已下载档案：单条 / 批量 / 合集显示已下载标记，合集入队默认跳过已下载，可在设置中清除记录`n- 主页抓取与合集入队改为异步：实时进度、可取消、支持失败项重试`n- 输入框支持拖入 TXT / 纯文本链接批量导入`n- 安装版应用内更新：下载进度、SHA256 校验、重启并自动替换安装"
+          $notes = "Windows x64 免安装版，解压后运行「闪下载.exe」。`n`n本次更新（$ver）：`n- 合集 / 主页清单支持逐条勾选、全选 / 取消全选，入队完成后自动取消成功项勾选并保留失败项可重试`n- 新增批量默认画质预设：最高画质 / 1080P 及以下 / 720P 及以下（批量解析与合集入队共用）`n- 支持从本机 Edge / Chrome / Firefox 读取登录态供 yt-dlp 使用，cookies.txt 优先级更高`n- 设置页新增缓存与临时文件占用统计、一键安全清理和打开数据目录；保留暂停续传 .part 与当前更新包"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag $asset $sum --title "闪下载 $ver" --notes $notes
