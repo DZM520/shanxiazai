@@ -594,6 +594,16 @@ footer b{color:#777168; font-weight:600}
   .badge-duration{font-size:11px}
   .search-actions .primary-btn{padding:10px 15px}
 }
+/* ---------- v2.4: 归档标记 / 进度 / 拖入 ---------- */
+.notice.dup{background:var(--ok-soft); border-color:#cfe6da; color:#2f6b50}
+.pl-item.downloaded .pl-index{background:var(--ok-soft); color:var(--ok)}
+.pl-done-tag,.batch-done-tag{font-size:11px; color:var(--ok); background:var(--ok-soft); border:1px solid #cfe6da; border-radius:999px; padding:1px 7px; flex:none; line-height:1.5}
+.pl-batch-progress{margin-top:9px}
+.pl-batch-progress.hidden{display:none}
+.search-box.dragging{border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft)}
+.update-progress{margin-top:10px}
+.update-progress.hidden{display:none}
+#btnUpdateDownload{flex:none}
 </style>
 </head>
 <body>
@@ -605,7 +615,7 @@ footer b{color:#777168; font-weight:600}
       </span>
       <span class="brand-text">
         <strong>闪下载</strong>
-        <span class="ver" id="appVer">v2.3</span>
+        <span class="ver" id="appVer">v2.4</span>
       </span>
     </div>
     <div class="side-label">工作台</div>
@@ -649,7 +659,7 @@ footer b{color:#777168; font-weight:600}
             <span class="search-ic" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.07 0l2.5-2.5a5 5 0 0 0-7.07-7.07L11 5"/><path d="M14 11a5 5 0 0 0-7.07 0l-2.5 2.5a5 5 0 0 0 7.07 7.07L13 19"/></svg>
             </span>
-            <textarea id="urlInput" rows="1" autocomplete="off" spellcheck="false" placeholder="粘贴视频 / 主页链接或分享文案（每行一条可批量）" aria-label="视频链接或分享文案"></textarea>
+            <textarea id="urlInput" rows="1" autocomplete="off" spellcheck="false" placeholder="粘贴视频 / 主页链接或分享文案（每行一条可批量，可拖入 TXT）" aria-label="视频链接或分享文案"></textarea>
             <button id="btnClear" class="icon-clear hidden" type="button" title="清空" aria-label="清空">×</button>
           </div>
           <div class="search-foot">
@@ -706,7 +716,10 @@ footer b{color:#777168; font-weight:600}
           <p id="plSub"></p>
           <div class="pl-tools">
             <button id="btnPlDownloadAll" class="primary-btn" type="button" style="padding:10px 16px">全部加入队列</button>
+            <button id="btnPlRetryFailed" class="btn-secondary hidden" type="button">重试失败项</button>
+            <button id="btnPlCancel" class="link-btn hidden" type="button">取消</button>
           </div>
+          <div id="plBatchProgress" class="progress pl-batch-progress hidden"><div class="bar" id="plBatchFill"></div></div>
           <div id="plBatchStatus" class="batch-note hidden"></div>
         </div>
         <div id="plList" class="pl-list"></div>
@@ -739,6 +752,7 @@ footer b{color:#777168; font-weight:600}
             </div>
           </div>
         </div>
+        <div id="downloadedNotice" class="notice dup hidden"></div>
         <div id="qualityNotice" class="notice hidden"></div>
         <div id="galleryGrid" class="gallery-grid hidden"></div>
         <div id="tabs" class="tabs hidden" role="tablist"></div>
@@ -765,7 +779,7 @@ footer b{color:#777168; font-weight:600}
     </main>
 
     <footer>
-      <b id="footerVer">闪下载 2.3.1</b>
+      <b id="footerVer">闪下载 2.4.0</b>
     </footer>
   </div>
 </div>
@@ -820,6 +834,12 @@ footer b{color:#777168; font-weight:600}
               <input id="setDownloadDir" class="text-input" type="text" placeholder="选择或输入文件夹路径" spellcheck="false">
               <button id="btnBrowseDir" class="btn-secondary" type="button" style="flex:none">浏览…</button>
             </div>
+          </div>
+          <div class="field">
+            <label for="setFilenameTemplate">文件名模板（可选）</label>
+            <input id="setFilenameTemplate" class="text-input" type="text" placeholder="留空保持原名，如 {title}_{quality}" spellcheck="false" maxlength="120">
+            <div class="desc">可用 {title} {author} {platform} {quality} {date} {index}</div>
+            <label class="check-row" style="margin-top:8px"><input id="setOrganizeFolders" type="checkbox"><span>合集 / 主页按标题建子文件夹</span></label>
           </div>
           <div class="field">
             <label for="setConcurrency">同时下载数</label>
@@ -902,6 +922,13 @@ footer b{color:#777168; font-weight:600}
             <input id="setProxy" class="text-input" type="text" placeholder="http://127.0.0.1:7890 或 socks5h://127.0.0.1:1080" spellcheck="false">
           </div>
           <div class="field">
+            <label>下载记录</label>
+            <div class="out-row" style="margin-top:0">
+              <button id="btnClearArchive" class="btn-secondary" type="button">清除已下载记录</button>
+              <span id="archiveStatus" class="desc" style="margin:0">只清标记，不影响已保存文件</span>
+            </div>
+          </div>
+          <div class="field">
             <label for="setYtdlpVer">yt-dlp</label>
             <div class="input-row">
               <input id="setYtdlpVer" class="text-input" type="text" readonly>
@@ -916,9 +943,11 @@ footer b{color:#777168; font-weight:600}
             <label>应用更新</label>
             <div class="out-row">
               <button id="btnAppUpdate" class="btn-secondary" type="button">检查更新</button>
+              <button id="btnUpdateDownload" class="primary-btn hidden" type="button" style="padding:9px 16px">下载更新</button>
               <button id="btnOpenRelease" class="link-btn hidden" type="button">前往 GitHub 下载</button>
               <span id="appUpdateStatus" class="desc" style="margin:0;color:var(--muted)"></span>
             </div>
+            <div id="appUpdateProgress" class="progress update-progress hidden"><div class="bar" id="appUpdateBar"></div></div>
           </div>
           <div class="field">
             <label>运行日志</label>
@@ -991,7 +1020,15 @@ footer b{color:#777168; font-weight:600}
     lastClip: '',
     lastAutoClip: '',
     biliTimer: null,
-    appUpdate: null
+    appUpdate: null,
+    homeTaskId: null,
+    homeTaskText: '',
+    homePollTimer: null,
+    playlist: null,
+    plTaskId: null,
+    plPollTimer: null,
+    plFailed: [],
+    updateTimer: null
   };
 
   var API_TOKEN = '';
@@ -1025,7 +1062,7 @@ footer b{color:#777168; font-weight:600}
     cover:    { label: '封面', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-8 8"/></svg>' }
   };
   var KIND_ORDER = ['video', 'gallery', 'audio', 'subtitle', 'danmaku', 'cover'];
-  var PLATFORM_CLASS = { '抖音': 'douyin', '哔哩哔哩': 'bili' };
+  var PLATFORM_CLASS = { '抖音': 'douyin', '哔哩哔哩': 'bili', '快手': 'kuaishou' };
 
   function q(path, opts){
     opts = opts || {};
@@ -1115,8 +1152,12 @@ footer b{color:#777168; font-weight:600}
       $('#playlistCard').classList.add('hidden');
       $('#resultCard').classList.add('hidden');
       $('#batchCard').classList.add('hidden');
-      $('#btnParseText').textContent = (msg && msg.indexOf('批量') >= 0) ? '批量解析中…' : '解析中…';
-      $('#btnCancelBatch').classList.toggle('hidden', !state.batchId);
+      $('#btnParseText').textContent = (msg && msg.indexOf('批量') >= 0) ? '批量解析中…' :
+        ((msg && msg.indexOf('主页') >= 0) ? '抓取主页中…' : '解析中…');
+      $('#btnCancelBatch').classList.remove('hidden');
+      $('#btnCancelBatch').disabled = false;
+      $('#btnCancelBatch').textContent = state.homeTaskId ? '取消抓取' : '取消批量解析';
+      $('#btnCancelBatch').classList.toggle('hidden', !(state.batchId || state.homeTaskId));
     } else {
       $('#btnParseText').textContent = '解析';
       $('#btnCancelBatch').classList.add('hidden');
@@ -1137,6 +1178,20 @@ footer b{color:#777168; font-weight:600}
       if (u && !seen[u]) { seen[u] = 1; out.push(u); }
     }
     return out;
+  }
+  function importDroppedText(txt){
+    var urls = extractUrls(txt);
+    if (!urls.length) {
+      toast('没有识别到链接', 'err');
+      return;
+    }
+    var v = String(txt || '').trim();
+    if (v.length > 200000) v = urls.join('\n');
+    $('#urlInput').value = v;
+    syncInputUi();
+    hideError();
+    $('#urlInput').focus();
+    toast('已导入 ' + urls.length + ' 条链接', 'ok');
   }
   function autoGrowInput(){
     var el = $('#urlInput');
@@ -1187,6 +1242,70 @@ footer b{color:#777168; font-weight:600}
   }
 
   // ---------- 解析 ----------
+  function stopHomePolling(){
+    if (state.homePollTimer) { clearTimeout(state.homePollTimer); state.homePollTimer = null; }
+  }
+  function finishHomepageTask(res, text){
+    stopHomePolling();
+    state.homeTaskId = null;
+    setLoading(false);
+    state.parsed = null;
+    renderPlaylist(res);
+    addHistory(text || state.homeTaskText, res.info && res.info.title, res.info && res.info.extractor);
+    document.title = shortTitle(res.info && res.info.title, 22) + ' · 闪下载';
+    scrollToEl($('#playlistCard'));
+  }
+  function pollHomepageTask(tid, text){
+    if (state.homeTaskId !== tid) return;
+    q('/api/homepage/status?id=' + encodeURIComponent(tid)).then(function(st){
+      if (state.homeTaskId !== tid) return;
+      var task = st.task || {};
+      if (task.status === 'running') {
+        var msg = task.message || '正在抓取主页…';
+        if (task.found) msg = '已发现 ' + task.found + ' 个作品 · ' + msg;
+        $('#loadingText').textContent = msg;
+        state.homePollTimer = setTimeout(function(){ pollHomepageTask(tid, text); }, 500);
+        return;
+      }
+      if (task.status === 'done' && task.result) {
+        finishHomepageTask(task.result, text);
+        return;
+      }
+      stopHomePolling();
+      state.homeTaskId = null;
+      setLoading(false);
+      if (task.status === 'cancelled') toast('已取消抓取主页', 'ok');
+      else showError(task.error || task.message || '主页抓取失败，请稍后重试');
+    }).catch(function(err){
+      if (state.homeTaskId !== tid) return;
+      stopHomePolling();
+      state.homeTaskId = null;
+      setLoading(false);
+      showError(err && err.message ? err.message : '主页抓取失败，请稍后重试');
+    });
+  }
+  function parseSingleLink(text){
+    q('/api/parse', { method: 'POST', body: { url: text } }).then(function(res){
+      setLoading(false);
+      if (res.kind === 'playlist') {
+        state.parsed = null;
+        renderPlaylist(res);
+        addHistory(text, res.info && res.info.title, res.info && res.info.extractor);
+        document.title = shortTitle(res.info && res.info.title, 22) + ' · 闪下载';
+        scrollToEl($('#playlistCard'));
+        return;
+      }
+      state.parsed = res;
+      setupSelections(res);
+      renderResult(res);
+      addHistory(text, res.info.title, res.info.extractor);
+      document.title = shortTitle(res.info.title, 22) + ' · 闪下载';
+      scrollToEl($('#resultCard'));
+    }).catch(function(err){
+      setLoading(false);
+      showError(err && err.message ? err.message : '解析失败，请稍后重试');
+    });
+  }
   function doParse(raw){
     var text = String(raw == null ? $('#urlInput').value : raw).trim();
     if (!text) {
@@ -1208,25 +1327,23 @@ footer b{color:#777168; font-weight:600}
     state.batch = null;
     clearBatchTimer();
     state.batchId = null;
+    stopPlPolling();
+    state.plTaskId = null;
+    stopHomePolling();
+    state.homeTaskId = null;
     setLoading(true);
-    q('/api/parse', { method: 'POST', body: { url: text } }).then(function(res){
-      setLoading(false);
-      if (res.kind === 'playlist') {
-        renderPlaylist(res);
-        addHistory(text, res.info && res.info.title, res.info && res.info.extractor);
-        document.title = shortTitle(res.info && res.info.title, 22) + ' · 闪下载';
-        scrollToEl($('#playlistCard'));
-        return;
-      }
-      state.parsed = res;
-      setupSelections(res);
-      renderResult(res);
-      addHistory(text, res.info.title, res.info.extractor);
-      document.title = shortTitle(res.info.title, 22) + ' · 闪下载';
-      scrollToEl($('#resultCard'));
-    }).catch(function(err){
-      setLoading(false);
-      showError(err && err.message ? err.message : '解析失败，请稍后重试');
+    q('/api/homepage/start', { method: 'POST', body: { url: text } }).then(function(data){
+      var task = data.task || {};
+      state.homeTaskId = task.id;
+      state.homeTaskText = text;
+      $('#btnCancelBatch').classList.remove('hidden');
+      $('#btnCancelBatch').textContent = '取消抓取';
+      $('#btnParseText').textContent = '抓取主页中…';
+      $('#loadingText').textContent = task.message || '正在准备抓取主页…';
+      pollHomepageTask(task.id, text);
+    }).catch(function(){
+      state.homeTaskId = null;
+      parseSingleLink(text);
     });
   }
 
@@ -1252,7 +1369,7 @@ footer b{color:#777168; font-weight:600}
     state.batchChecked = {};
     state.batchAdded = {};
     (res.items || []).forEach(function(it, i){
-      if (it.ok && recommendedVideo(it.result)) state.batchChecked[i] = true;
+      if (it.ok && recommendedVideo(it.result) && !it.result.downloaded) state.batchChecked[i] = true;
     });
     renderBatch();
     addHistory($('#urlInput').value, '批量解析 · ' + (res.total || 0) + ' 条', '批量');
@@ -1302,6 +1419,16 @@ footer b{color:#777168; font-weight:600}
     });
   }
   function cancelBatchParse(){
+    if (state.homeTaskId) {
+      var hid = state.homeTaskId;
+      var btn = $('#btnCancelBatch');
+      btn.disabled = true;
+      $('#loadingText').textContent = '正在取消…';
+      q('/api/homepage/cancel', { method: 'POST', body: { id: hid } }).catch(function(){}).then(function(){
+        pollHomepageTask(hid, state.homeTaskText);
+      });
+      return;
+    }
     if (!state.batchId) return;
     var bid = state.batchId;
     $('#btnCancelBatch').disabled = true;
@@ -1337,7 +1464,8 @@ footer b{color:#777168; font-weight:600}
     var okN = res.items.filter(function(it){ return it.ok; }).length;
     var failN = res.items.length - okN;
     $('#batchTitle').textContent = '批量解析结果';
-    $('#batchSub').textContent = '共 ' + res.items.length + ' 条 · 可下载 ' + okN + (failN ? ' · 失败 ' + failN : '');
+    $('#batchSub').textContent = '共 ' + res.items.length + ' 条 · 可下载 ' + okN + (failN ? ' · 失败 ' + failN : '') +
+      (res.items.some(function(it){ return it.ok && it.result && it.result.downloaded; }) ? ' · 已下载的不再默认勾选' : '');
     var html = res.items.map(function(it, i){
       if (!it.ok) {
         return '<div class="batch-item disabled">' +
@@ -1357,6 +1485,7 @@ footer b{color:#777168; font-weight:600}
         if (top.size) bits.push(fmtSize(top.size));
       }
       if (r.quality_fallback) bits.push('已回退免登录档');
+      var doneBefore = !!r.downloaded;
       var title = it.title || info.title || '未命名';
       if (it.playlist_title && it.entry_title) {
         var et = String(it.entry_title);
@@ -1371,7 +1500,7 @@ footer b{color:#777168; font-weight:600}
         '<input type="checkbox" class="batch-check" data-batch-check="' + i + '"' + (checked ? ' checked' : '') + (added || !top ? ' disabled' : '') + ' aria-label="选择第 ' + (i + 1) + ' 条">' +
         '<div class="batch-thumb">' + thumb + '</div>' +
         '<div class="batch-main"><div class="batch-title" title="' + esc(title) + '">' + esc(title) + '</div>' +
-        '<div class="batch-meta">' + bits.join('<span>·</span>') + (added ? '<span class="batch-tag">已加入队列</span>' : '') + '</div></div>' +
+        '<div class="batch-meta">' + bits.join('<span>·</span>') + (doneBefore ? '<span class="batch-done-tag">已下载</span>' : '') + (added ? '<span class="batch-tag">已加入队列</span>' : '') + '</div></div>' +
         '<div class="batch-ops">' + (top ? '<button type="button" class="mini-btn" data-batch-view="' + i + '">查看</button>' : '') + '</div></div>';
     }).join('');
     $('#batchList').innerHTML = html;
@@ -1451,6 +1580,7 @@ footer b{color:#777168; font-weight:600}
     if (e.indexOf('bili') >= 0) return '哔哩哔哩';
     if (e.indexOf('douyin') >= 0) return '抖音';
     if (e.indexOf('xiaohongshu') >= 0 || e.indexOf('红书') >= 0) return '小红书';
+    if (e.indexOf('kuaishou') >= 0 || e.indexOf('gifshow') >= 0 || e.indexOf('快手') >= 0) return '快手';
     if (e.indexOf('youtube') >= 0) return 'YouTube';
     return ext;
   }
@@ -1521,10 +1651,24 @@ footer b{color:#777168; font-weight:600}
       tabs.classList.add('hidden');
       tabs.innerHTML = '';
     }
+    renderDownloadedNotice(res);
     renderQualityNotice(res);
     renderOptions();
     renderSaveDir();
     updateActionBar();
+  }
+
+  function renderDownloadedNotice(res){
+    var el = $('#downloadedNotice');
+    if (res && res.downloaded) {
+      var fp = String(res.downloaded_file || '');
+      var name = fp ? fp.split(/[\\/]/).pop() : '';
+      el.innerHTML = '<span>此前已下载过' + (name ? '：' + esc(shortTitle(name, 36)) : '') + ' · 仍可再次下载</span>';
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+    }
   }
 
   function renderQualityNotice(res){
@@ -1612,7 +1756,14 @@ footer b{color:#777168; font-weight:600}
   }
 
   // ---------- 合集 ----------
+  function stopPlPolling(){
+    if (state.plPollTimer) { clearTimeout(state.plPollTimer); state.plPollTimer = null; }
+  }
   function renderPlaylist(res){
+    stopPlPolling();
+    state.plTaskId = null;
+    state.plFailed = [];
+    state.playlist = res;
     var card = $('#playlistCard');
     card.classList.remove('hidden');
     var hp = res.homepage || null;
@@ -1620,17 +1771,24 @@ footer b{color:#777168; font-weight:600}
     $('#plPlatform').textContent = (hp && hp.label) || platformName(res.info && res.info.extractor) || '合集';
     $('#plTitle').textContent = (res.info && res.info.title) || '合集';
     var entries = (res.playlist && res.playlist.entries) || [];
+    var doneCount = res.downloaded_count || entries.filter(function(e){ return e && e.downloaded; }).length;
     if (isHome) {
       var bits = ['共 ' + entries.length + ' 个作品'];
+      if (doneCount) bits.push('已下载 ' + doneCount);
       if (hp.experimental) bits.push('实验性');
       if (hp.limit) bits.push('上限 ' + hp.limit + ' 条');
       $('#plSub').textContent = bits.join(' · ');
     } else {
-      $('#plSub').textContent = '共 ' + entries.length + ' 个分 P';
+      $('#plSub').textContent = '共 ' + entries.length + ' 个分 P' + (doneCount ? (' · 已下载 ' + doneCount) : '');
     }
     var plStatus = $('#plBatchStatus');
     plStatus.classList.add('hidden');
     plStatus.textContent = '';
+    $('#plBatchProgress').classList.add('hidden');
+    $('#plBatchFill').style.width = '0%';
+    $('#plBatchFill').className = 'bar';
+    $('#btnPlRetryFailed').classList.add('hidden');
+    $('#btnPlCancel').classList.add('hidden');
     var plBtn = $('#btnPlDownloadAll');
     plBtn.disabled = !entries.length;
     plBtn.textContent = '全部加入队列';
@@ -1638,14 +1796,132 @@ footer b{color:#777168; font-weight:600}
     $('#plList').innerHTML = entries.map(function(e, idx){
       var dur = e.duration ? fmtDuration(e.duration) : '';
       var text = String(e.title || '').replace(/^P\d+\s*[·\-:：]\s*/i, '');
-      return '<button type="button" class="pl-item" data-pl="' + idx + '">' +
+      var done = !!e.downloaded;
+      return '<button type="button" class="pl-item' + (done ? ' downloaded' : '') + '" data-pl="' + idx + '">' +
         '<span class="pl-index">' + idxPrefix + esc(e.index) + '</span>' +
         '<span class="pl-title" title="' + esc(text) + '">' + esc(text) + '</span>' +
+        (done ? '<span class="pl-done-tag">已下载</span>' : '') +
         (dur ? '<span class="pl-dur">' + esc(dur) + '</span>' : '') +
         '<svg class="pl-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>' +
         '</button>';
     }).join('');
-    state.playlist = res;
+  }
+
+  function applyPlTaskState(task){
+    var total = Number(task.total || 0), done = Number(task.done || 0);
+    var pct = total ? Math.max(0, Math.min(100, Math.round(done * 100 / total))) : 0;
+    var fill = $('#plBatchFill');
+    fill.style.width = pct + '%';
+    var st = $('#plBatchStatus');
+    st.classList.remove('hidden');
+    var title = task.current_title ? (' · ' + shortTitle(task.current_title, 28)) : '';
+    st.textContent = (task.message || '正在加入…') + title;
+  }
+  function finishPlTask(task, retried){
+    stopPlPolling();
+    state.plTaskId = null;
+    var added = (task.added || []).length;
+    var failed = task.failed || [];
+    var skipped = (task.skipped || []).length;
+    state.plFailed = failed;
+    var fill = $('#plBatchFill');
+    var st = $('#plBatchStatus');
+    var status = task.status || 'done';
+    if (status === 'error') {
+      fill.className = 'bar error';
+      st.textContent = '加入失败：' + (task.error || task.message || '未知错误');
+    } else if (status === 'cancelled') {
+      fill.className = 'bar';
+      var cbits = ['已取消'];
+      if (added) cbits.push('已加入 ' + added + ' 个');
+      if (skipped) cbits.push('跳过已下载 ' + skipped + ' 个');
+      if (failed.length) cbits.push('失败 ' + failed.length + ' 个');
+      st.textContent = cbits.join('，');
+    } else {
+      fill.className = 'bar done';
+      fill.style.width = '100%';
+      var bits = ['已加入 ' + added + ' 个'];
+      if (skipped) bits.push('跳过已下载 ' + skipped + ' 个');
+      if (failed.length) bits.push('失败 ' + failed.length + ' 个：' + shortTitle(failed[0].error || failed[0].title || '未知错误', 34));
+      if (task.truncated) bits.push('超出上限，仅处理前 ' + (task.total || 0) + ' 个');
+      st.textContent = bits.join('，');
+    }
+    $('#btnPlDownloadAll').disabled = false;
+    $('#btnPlDownloadAll').textContent = '全部加入队列';
+    $('#btnPlCancel').classList.add('hidden');
+    var retryBtn = $('#btnPlRetryFailed');
+    retryBtn.classList.toggle('hidden', !(failed.length && status !== 'error'));
+    retryBtn.disabled = false;
+    if (failed.length && status !== 'error') retryBtn.textContent = '重试失败项（' + failed.length + '）';
+    if (added) {
+      refreshJobs();
+      openDrawer();
+    }
+    if (status === 'done' || status === 'cancelled') {
+      var msg = status === 'cancelled' ? ('已取消' + (added ? ('，已加入 ' + added + ' 个') : '')) :
+        ('已加入 ' + added + ' 个任务' + (skipped ? ('，跳过 ' + skipped + ' 个已下载') : ''));
+      toast(msg + (failed.length ? ('，' + failed.length + ' 个失败') : ''), failed.length ? 'err' : 'ok');
+    } else {
+      toast(st.textContent, 'err');
+    }
+  }
+  function pollPlaylistTask(tid, retried){
+    if (state.plTaskId !== tid) return;
+    q('/api/playlist-jobs/status?id=' + encodeURIComponent(tid)).then(function(st){
+      if (state.plTaskId !== tid) return;
+      var task = st.task || {};
+      if (task.status === 'running') {
+        applyPlTaskState(task);
+        state.plPollTimer = setTimeout(function(){ pollPlaylistTask(tid, retried); }, 450);
+        return;
+      }
+      finishPlTask(task, retried);
+    }).catch(function(err){
+      if (state.plTaskId !== tid) return;
+      stopPlPolling();
+      state.plTaskId = null;
+      $('#btnPlDownloadAll').disabled = false;
+      $('#btnPlDownloadAll').textContent = '全部加入队列';
+      $('#btnPlCancel').classList.add('hidden');
+      $('#plBatchStatus').textContent = '查询进度失败：' + (err.message || '未知错误');
+      toast(err.message || '查询进度失败', 'err');
+    });
+  }
+  function startPlaylistJobs(entries, retried){
+    if (!state.playlist || state.plTaskId) return;
+    entries = entries || [];
+    if (!entries.length) return;
+    var btnAll = $('#btnPlDownloadAll');
+    var retryBtn = $('#btnPlRetryFailed');
+    var cancelBtn = $('#btnPlCancel');
+    var st = $('#plBatchStatus');
+    var prog = $('#plBatchProgress');
+    var fill = $('#plBatchFill');
+    btnAll.disabled = true;
+    btnAll.textContent = '正在入队…';
+    retryBtn.classList.add('hidden');
+    st.classList.remove('hidden');
+    st.textContent = '正在准备入队…';
+    prog.classList.remove('hidden');
+    fill.className = 'bar';
+    fill.style.width = '0%';
+    cancelBtn.classList.remove('hidden');
+    cancelBtn.disabled = false;
+    var folder = (state.playlist.info && state.playlist.info.title) || '';
+    q('/api/playlist-jobs/start', { method: 'POST', body: { entries: entries, folder: folder, skip_downloaded: true } }).then(function(data){
+      var task = data.task || {};
+      if (!task.id) throw new Error('启动入队失败');
+      state.plTaskId = task.id;
+      applyPlTaskState(task);
+      pollPlaylistTask(task.id, !!retried);
+    }).catch(function(err){
+      state.plTaskId = null;
+      btnAll.disabled = false;
+      btnAll.textContent = '全部加入队列';
+      cancelBtn.classList.add('hidden');
+      st.textContent = '加入失败：' + (err.message || '未知错误');
+      toast(err.message || '加入队列失败', 'err');
+    });
   }
 
   // ---------- 开始下载 ----------
@@ -1656,7 +1932,7 @@ footer b{color:#777168; font-weight:600}
     var btn = $('#btnDownload');
     btn.disabled = true;
     q('/api/jobs', { method: 'POST', body: { sid: res.sid, option_id: opt.id } }).then(function(data){
-      toast('已加入下载队列：' + shortTitle(res.info.title, 16), 'ok');
+      toast((res.downloaded ? '已下载过，已重新加入队列：' : '已加入下载队列：') + shortTitle(res.info.title, 16), 'ok');
       refreshJobs();
       openDrawer();
     }).catch(function(err){
@@ -1970,21 +2246,154 @@ footer b{color:#777168; font-weight:600}
       toast(err.message || '退出登录失败', 'err');
     }).then(function(){ btn.disabled = false; });
   }
+  function stopUpdatePolling(){
+    if (state.updateTimer) { clearTimeout(state.updateTimer); state.updateTimer = null; }
+  }
+  function resetUpdateUi(){
+    stopUpdatePolling();
+    var btn = $('#btnUpdateDownload');
+    btn.classList.add('hidden');
+    btn.disabled = false;
+    btn.textContent = '下载更新';
+    btn.setAttribute('data-mode', 'download');
+    $('#appUpdateProgress').classList.add('hidden');
+    var bar = $('#appUpdateBar');
+    bar.style.width = '0%';
+    bar.className = 'bar';
+  }
+  function showUpdateTask(task){
+    task = task || {};
+    var status = $('#appUpdateStatus');
+    var prog = $('#appUpdateProgress');
+    var bar = $('#appUpdateBar');
+    var btn = $('#btnUpdateDownload');
+    var st = task.status || 'idle';
+    if (st === 'downloading' || st === 'verifying') {
+      prog.classList.remove('hidden');
+      var pct = Number(task.percent || 0);
+      if (!isFinite(pct)) pct = 0;
+      bar.className = 'bar';
+      bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+      var bits = [task.message || (st === 'verifying' ? '正在校验 SHA256…' : '正在下载更新…')];
+      if (task.total) {
+        bits.push(fmtSize(task.downloaded || 0) + ' / ' + fmtSize(task.total) + '（' + (pct >= 10 ? pct.toFixed(0) : pct.toFixed(1)) + '%）');
+      }
+      if (task.speed) bits.push(fmtSpeed(task.speed));
+      status.textContent = bits.join(' · ');
+      btn.setAttribute('data-mode', 'download');
+      btn.classList.remove('hidden');
+      btn.disabled = true;
+      btn.textContent = st === 'verifying' ? '校验中…' : '下载中…';
+    } else if (st === 'ready') {
+      prog.classList.remove('hidden');
+      bar.className = 'bar done';
+      bar.style.width = '100%';
+      status.textContent = task.message || '已下载并通过校验，可立即安装';
+      btn.setAttribute('data-mode', 'apply');
+      btn.classList.remove('hidden');
+      btn.disabled = false;
+      btn.textContent = '重启并安装';
+    } else if (st === 'error') {
+      prog.classList.remove('hidden');
+      bar.className = 'bar error';
+      status.textContent = task.error || task.message || '更新失败';
+      btn.setAttribute('data-mode', 'download');
+      btn.classList.remove('hidden');
+      btn.disabled = false;
+      btn.textContent = '重新下载';
+    } else if (st === 'cancelled') {
+      prog.classList.add('hidden');
+      status.textContent = task.message || '已取消下载';
+      btn.setAttribute('data-mode', 'download');
+      btn.classList.remove('hidden');
+      btn.disabled = false;
+      btn.textContent = '重新下载';
+    } else if (st === 'applying') {
+      status.textContent = '正在重启并安装…';
+      btn.disabled = true;
+      btn.textContent = '正在安装…';
+    }
+  }
+  function pollUpdateStatus(){
+    stopUpdatePolling();
+    q('/api/app-update/status').then(function(data){
+      var task = data.task || {};
+      if (task.status === 'idle') return;
+      showUpdateTask(task);
+      if (task.status === 'downloading' || task.status === 'verifying') {
+        state.updateTimer = setTimeout(pollUpdateStatus, 500);
+      }
+    }).catch(function(err){
+      $('#appUpdateStatus').textContent = err.message || '查询更新进度失败';
+      var btn = $('#btnUpdateDownload');
+      if (btn.getAttribute('data-mode') !== 'apply') {
+        btn.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = '重新下载';
+      }
+    });
+  }
   function checkAppUpdate(){
     var btn = $('#btnAppUpdate');
     var status = $('#appUpdateStatus');
     if (btn.disabled) return;
     btn.disabled = true;
     status.textContent = '正在检查…';
+    resetUpdateUi();
+    $('#btnOpenRelease').classList.add('hidden');
     q('/api/app-update', { method: 'POST', body: {} }).then(function(res){
       state.appUpdate = res;
-      status.textContent = (res.message || '') + (res.has_update && res.asset ? ('（安装包 ' + res.asset.name + ' · ' + fmtSize(res.asset.size) + '）') : '');
+      var assetText = res.has_update && res.asset ? ('（安装包 ' + res.asset.name + ' · ' + fmtSize(res.asset.size) + '）') : '';
+      status.textContent = (res.message || '') + assetText;
       $('#btnOpenRelease').classList.toggle('hidden', !res.has_update);
+      if (res.has_update && res.can_auto_update) {
+        var ub = $('#btnUpdateDownload');
+        ub.classList.remove('hidden');
+        ub.disabled = false;
+        ub.textContent = '下载更新';
+        ub.setAttribute('data-mode', 'download');
+      }
       if (res.has_update) toast('发现新版本 v' + res.latest, 'ok');
     }).catch(function(err){
       status.textContent = err.message || '检查更新失败';
       toast(err.message || '检查更新失败', 'err');
     }).then(function(){ btn.disabled = false; });
+  }
+  function onUpdateDownloadClick(){
+    var btn = $('#btnUpdateDownload');
+    if (btn.disabled) return;
+    if (btn.getAttribute('data-mode') === 'apply') {
+      btn.disabled = true;
+      btn.textContent = '正在重启…';
+      $('#appUpdateStatus').textContent = '正在重启并安装新版本，请稍候…';
+      q('/api/app-update/apply', { method: 'POST', body: {} }).then(function(res){
+        if (!res || !res.restarting) throw new Error('无法启动更新安装');
+      }).catch(function(err){
+        btn.disabled = false;
+        btn.textContent = '重启并安装';
+        $('#appUpdateStatus').textContent = err.message || '启动安装失败';
+        toast(err.message || '启动安装失败', 'err');
+      });
+      return;
+    }
+    stopUpdatePolling();
+    btn.disabled = true;
+    btn.textContent = '准备中…';
+    $('#appUpdateStatus').textContent = '正在准备下载更新…';
+    var prog = $('#appUpdateProgress');
+    prog.classList.remove('hidden');
+    var bar = $('#appUpdateBar');
+    bar.className = 'bar';
+    bar.style.width = '0%';
+    q('/api/app-update/download', { method: 'POST', body: {} }).then(function(data){
+      showUpdateTask(data.task || {});
+      pollUpdateStatus();
+    }).catch(function(err){
+      btn.disabled = false;
+      btn.textContent = '重新下载';
+      $('#appUpdateStatus').textContent = err.message || '下载更新失败';
+      toast(err.message || '下载更新失败', 'err');
+    });
   }
   function loadLogs(){
     var pre = $('#logText');
@@ -2016,6 +2425,10 @@ footer b{color:#777168; font-weight:600}
     var s = state.settings || {};
     $('#setDownloadDir').value = s.download_dir || '';
     $('#setConcurrency').value = String(s.concurrency || 2);
+    $('#setOrganizeFolders').checked = s.organize_folders !== false;
+    $('#setFilenameTemplate').value = s.filename_template || '';
+    $('#archiveStatus').textContent = '只清标记，不影响已保存文件';
+    $('#btnClearArchive').disabled = false;
     $('#setCookies').value = s.cookies_file || '';
     $('#setBatchLinks').value = String(s.batch_links || 10);
     $('#setBatchItems').value = String(s.batch_items || 24);
@@ -2034,6 +2447,7 @@ footer b{color:#777168; font-weight:600}
     $('#appUpdateStatus').textContent = '';
     $('#btnOpenRelease').classList.add('hidden');
     $('#btnAppUpdate').disabled = false;
+    resetUpdateUi();
     var info = $('#modalInfo');
     var bits = [];
     if (s.disk_free) bits.push('磁盘剩余 <b>' + esc(fmtSize(s.disk_free)) + '</b>');
@@ -2082,6 +2496,7 @@ footer b{color:#777168; font-weight:600}
   }
   function closeSettings(){
     stopBiliPolling();
+    stopUpdatePolling();
     $('#biliQrBox').classList.add('hidden');
     $('#settingsModal').classList.add('hidden');
   }
@@ -2098,6 +2513,8 @@ footer b{color:#777168; font-weight:600}
       homepage_items: parseInt($('#setHomepageItems').value, 10),
       speed_limit_kb: parseInt($('#setSpeedLimit').value, 10) || 0,
       proxy: $('#setProxy').value.trim(),
+      organize_folders: $('#setOrganizeFolders').checked,
+      filename_template: $('#setFilenameTemplate').value.trim(),
       notify_on_done: $('#setNotifyDone').checked,
       clipboard_watch: $('#setClipboardWatch').checked,
       minimize_to_tray: $('#setMinimizeTray').checked
@@ -2120,6 +2537,11 @@ footer b{color:#777168; font-weight:600}
     $('#btnClear').classList.toggle('hidden', !$('#urlInput').value);
   }
   function clearInput(){
+    stopHomePolling();
+    state.homeTaskId = null;
+    stopPlPolling();
+    state.plTaskId = null;
+    state.plFailed = [];
     $('#urlInput').value = '';
     syncInputUi();
     hideError();
@@ -2286,36 +2708,18 @@ footer b{color:#777168; font-weight:600}
     $('#btnPlDownloadAll').addEventListener('click', function(){
       if (!state.playlist) return;
       var entries = (state.playlist.playlist && state.playlist.playlist.entries) || [];
-      if (!entries.length) return;
-      var btn = $('#btnPlDownloadAll');
-      if (btn.disabled) return;
+      startPlaylistJobs(entries, false);
+    });
+    $('#btnPlRetryFailed').addEventListener('click', function(){
+      if (!state.plFailed || !state.plFailed.length) return;
+      startPlaylistJobs(state.plFailed.map(function(f){ return { url: f.url, title: f.title }; }), true);
+    });
+    $('#btnPlCancel').addEventListener('click', function(){
+      if (!state.plTaskId) return;
+      var btn = $('#btnPlCancel');
       btn.disabled = true;
-      btn.textContent = '解析并加入中…';
-      var st = $('#plBatchStatus');
-      st.classList.remove('hidden');
-      var isHome = !!(state.playlist && state.playlist.homepage);
-      var unit = isHome ? ' 个作品' : ' 个分 P';
-      st.textContent = '正在加入 ' + entries.length + unit + '…';
-      q('/api/playlist-jobs', { method: 'POST', body: { entries: entries } }).then(function(data){
-        var n = (data.added || []).length;
-        var f = (data.failed || []).length;
-        var firstErr = f && data.failed[0] ? data.failed[0].error : '';
-        st.textContent = '已加入 ' + n + ' 个任务' + (f ? ('，' + f + ' 个失败' + (firstErr ? ('：' + firstErr) : '')) : '') +
-          (data.truncated ? '（最多 ' + data.total + unit + '）' : '');
-        if (n) {
-          toast('已加入 ' + n + ' 个下载任务' + (f ? ('，' + f + ' 个失败') : ''), f ? 'err' : 'ok');
-          refreshJobs();
-          openDrawer();
-        } else {
-          toast('加入失败：' + (firstErr || '未知错误'), 'err');
-        }
-      }).catch(function(err){
-        st.textContent = '加入失败：' + (err.message || '未知错误');
-        toast(err.message || '加入队列失败', 'err');
-      }).then(function(){
-        btn.disabled = false;
-        btn.textContent = '全部加入队列';
-      });
+      $('#plBatchStatus').textContent = '正在取消…';
+      q('/api/playlist-jobs/cancel', { method: 'POST', body: { id: state.plTaskId } }).catch(function(){});
     });
 
     $('#btnTasks').addEventListener('click', function(){
@@ -2402,6 +2806,67 @@ footer b{color:#777168; font-weight:600}
     $('#btnBiliQrRefresh').addEventListener('click', startBiliLogin);
     $('#btnBiliLogout').addEventListener('click', biliLogout);
     $('#btnAppUpdate').addEventListener('click', checkAppUpdate);
+    $('#btnUpdateDownload').addEventListener('click', onUpdateDownloadClick);
+    $('#btnClearArchive').addEventListener('click', function(){
+      var btn = $('#btnClearArchive');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      var status = $('#archiveStatus');
+      status.textContent = '正在清除…';
+      q('/api/archive/clear', { method: 'POST', body: {} }).then(function(res){
+        status.textContent = '已清除 ' + (res.removed || 0) + ' 条记录，不影响已保存文件';
+        if (state.playlist) {
+          state.playlist.downloaded_count = 0;
+          ((state.playlist.playlist && state.playlist.playlist.entries) || []).forEach(function(e){ e.downloaded = false; });
+          $$('#plList .pl-done-tag').forEach(function(el){ el.remove(); });
+          $$('#plList .pl-item').forEach(function(el){ el.classList.remove('downloaded'); });
+        }
+        if (state.parsed) {
+          state.parsed.downloaded = false;
+          $('#downloadedNotice').classList.add('hidden');
+        }
+        toast('已清除已下载记录', 'ok');
+      }).catch(function(err){
+        status.textContent = '清除失败：' + (err.message || '未知错误');
+        toast(err.message || '清除失败', 'err');
+      }).then(function(){ btn.disabled = false; });
+    });
+    var searchBox = $('#searchBox');
+    ['dragenter', 'dragover'].forEach(function(evt){
+      searchBox.addEventListener(evt, function(e){
+        e.preventDefault();
+        e.stopPropagation();
+        searchBox.classList.add('dragging');
+      });
+    });
+    searchBox.addEventListener('dragleave', function(e){
+      if (!searchBox.contains(e.relatedTarget)) searchBox.classList.remove('dragging');
+    });
+    searchBox.addEventListener('drop', function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      searchBox.classList.remove('dragging');
+      var dt = e.dataTransfer;
+      if (!dt) return;
+      var file = dt.files && dt.files[0];
+      if (file) {
+        if (file.size > 2 * 1024 * 1024) { toast('文本文件过大（上限 2 MB）', 'err'); return; }
+        file.text().then(function(txt){ importDroppedText(txt); }).catch(function(){ toast('读取文件失败', 'err'); });
+        return;
+      }
+      var txt = dt.getData('text/plain') || dt.getData('text/uri-list') || '';
+      if (txt) importDroppedText(txt);
+    });
+    window.addEventListener('dragover', function(e){
+      if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) e.preventDefault();
+    });
+    window.addEventListener('drop', function(e){
+      if (!searchBox.contains(e.target) && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        e.preventDefault();
+        searchBox.classList.remove('dragging');
+        toast('请把文件拖到链接输入框', 'err');
+      }
+    });
     $('#btnOpenRelease').addEventListener('click', function(){
       q('/api/app-update/open', { method: 'POST', body: {} }).catch(function(err){ toast(err.message || '打开失败', 'err'); });
     });

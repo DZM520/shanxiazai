@@ -112,7 +112,7 @@ class PlaylistJobsTests(unittest.TestCase):
                 {"id": "a0", "kind": "audio", "label": "仅音频", "recommended": False},
             ])
 
-        def fake_add(sid, oid):
+        def fake_add(sid, oid, **kwargs):
             added_calls.append((sid, oid))
             return {"id": "job%d" % len(added_calls), "title": "视频" + sid[-1]}
 
@@ -153,7 +153,7 @@ class RetryJobTests(unittest.TestCase):
                     mock.patch.object(server, "delete_job") as del_mock:
                 new_job = server.retry_job("oldjob1")
             self.assertEqual(new_job["id"], "newjob1")
-            add_mock.assert_called_once_with(parsed["sid"], "v1")
+            add_mock.assert_called_once_with(parsed["sid"], "v1", folder="", playlist_index=None)
             del_mock.assert_called_once_with("oldjob1")
         finally:
             if old_job in server._jobs:

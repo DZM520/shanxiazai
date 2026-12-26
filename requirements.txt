@@ -1,4 +1,4 @@
-# 闪下载 2.3.1 运行/开发依赖（Python 3.13）
+# 闪下载 2.4.0 运行/开发依赖（Python 3.13）
 yt-dlp==2026.12.12
 imageio-ffmpeg==0.8.2
 pywebview==6.2.1

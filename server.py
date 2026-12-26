@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""闪下载 2.0 — 本地视频解析下载器
+"""闪下载 — 本地视频解析下载器
 
 设计借鉴（仅思路，代码全部自研）：
 - metube：持久化任务队列 + 可配置并发数 + 可配置保存目录
 - cobalt：极简「粘贴链接 → 选择 → 下载」交互与清晰的错误提示
 - Douyin_TikTok_Download_API：分享文案里提取链接、抖音无水印/图集解析思路
 - BiliDown / Bili23-Downloader：B 站多 P 列表、字幕、弹幕下载
+- KS-Downloader：快手作品解析、已下载档案防重复、按作者归档与自定义文件名模板
+- Tartube：下载档案库；Open Video Downloader：合集独立子文件夹与批量导入
+- YTDLnis：批量任务进度、取消与失败项重试
 """
 from __future__ import annotations
 
@@ -61,6 +64,8 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 JOBS_FILE = DATA_DIR / "jobs.json"
 BILI_COOKIE_FILE = DATA_DIR / "bilibili_cookies.txt"
 BILI_ACCOUNT_FILE = DATA_DIR / "bilibili_account.json"
+ARCHIVE_FILE = DATA_DIR / "download_archive.json"
+UPDATE_DIR = DATA_DIR / "updates"
 API_TOKEN = ""  # bootstrap() 时生成；为空时不校验（仅用于单测直接构造 Handler 的场景）
 
 MOBILE_UA = (
@@ -323,6 +328,8 @@ _settings = {
     "notify_on_done": True,
     "clipboard_watch": False,
     "minimize_to_tray": False,
+    "organize_folders": True,
+    "filename_template": "",
 }
 
 DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -370,9 +377,12 @@ def load_settings() -> None:
                         _settings["speed_limit_kb"] = v
                     if isinstance(raw.get("proxy"), str):
                         _settings["proxy"] = raw["proxy"].strip()
-                    for key in ("notify_on_done", "clipboard_watch", "minimize_to_tray"):
+                    for key in ("notify_on_done", "clipboard_watch", "minimize_to_tray", "organize_folders"):
                         if isinstance(raw.get(key), bool):
                             _settings[key] = raw[key]
+                    tpl = raw.get("filename_template")
+                    if isinstance(tpl, str):
+                        _settings["filename_template"] = tpl.strip()[:120]
             except Exception:
                 pass
         # 下载目录不存在则尝试创建，失败回退到默认 Downloads
@@ -421,6 +431,8 @@ def public_settings() -> dict:
         "notify_on_done": s["notify_on_done"],
         "clipboard_watch": s["clipboard_watch"],
         "minimize_to_tray": s["minimize_to_tray"],
+        "organize_folders": s["organize_folders"],
+        "filename_template": s["filename_template"],
         "disk_free": free,
         "version": VERSION,
         "yt_dlp": YTDLP_VERSION,
@@ -492,9 +504,16 @@ def update_settings(payload: dict) -> dict:
             if px and not re.match(r"^(https?|socks5h?)://[^\s]+$", px, re.I):
                 raise UserError("代理格式示例：http://127.0.0.1:7890")
             updated["proxy"] = px
-        for key in ("notify_on_done", "clipboard_watch", "minimize_to_tray"):
+        for key in ("notify_on_done", "clipboard_watch", "minimize_to_tray", "organize_folders"):
             if key in payload:
                 updated[key] = bool(payload.get(key))
+        if "filename_template" in payload:
+            tpl = str(payload.get("filename_template") or "").strip()
+            if len(tpl) > 120:
+                raise UserError("文件名模板最多 120 个字符")
+            if any(ch in tpl for ch in ("\r", "\n", "\x00")):
+                raise UserError("文件名模板不能包含换行")
+            updated["filename_template"] = tpl
         _settings.update(updated)
         try:
             atomic_write_json(SETTINGS_FILE, dict(_settings))
@@ -502,6 +521,167 @@ def update_settings(payload: dict) -> dict:
             traceback.print_exc()
     _apply_proxy(_settings.get("proxy", ""))
     return public_settings()
+
+
+# ----------------------------------------------------------------------------
+# 下载档案（重复下载提示）与文件名模板（借鉴 KS-Downloader / Tartube）
+# ----------------------------------------------------------------------------
+_archive_lock = threading.RLock()
+_archive_cache = {}
+_archive_cache_path = None
+FILENAME_TEMPLATE_TOKEN_RE = re.compile(r"\{([a-zA-Z_]+)\}")
+
+
+def _archive_store_locked() -> dict:
+    """按当前 ARCHIVE_FILE 懒加载档案，兼容单测切换数据目录。"""
+    global _archive_cache_path
+    path_key = str(ARCHIVE_FILE)
+    if _archive_cache_path != path_key:
+        _archive_cache.clear()
+        _archive_cache_path = path_key
+        try:
+            if ARCHIVE_FILE.is_file():
+                raw = json.loads(ARCHIVE_FILE.read_text(encoding="utf-8"))
+                items = raw.get("items") if isinstance(raw, dict) else None
+                if isinstance(items, dict):
+                    _archive_cache.update(items)
+        except Exception:
+            traceback.print_exc()
+    return _archive_cache
+
+
+def _save_archive_locked() -> None:
+    try:
+        ARCHIVE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(ARCHIVE_FILE, {"version": 1, "items": dict(_archive_cache)})
+    except Exception:
+        traceback.print_exc()
+
+
+def reset_archive_cache() -> None:
+    global _archive_cache_path
+    with _archive_lock:
+        _archive_cache.clear()
+        _archive_cache_path = None
+
+
+def media_archive_key(url: str = "", info: dict = None) -> str:
+    """为视频生成稳定的去重键：B 站 BV+分P、抖音 aweme_id、小红书笔记 ID、快手作品 ID，其余用站点 ID 或规整 URL。"""
+    info = info or {}
+    candidates = [str(url or ""), str(info.get("webpage_url") or ""), str(info.get("original_url") or "")]
+    blob = " ".join([c for c in candidates if c])
+    if not blob and not info.get("id"):
+        return ""
+    m = BILI_BV_RE.search(blob)
+    if m:
+        page = 1
+        for u in candidates:
+            if not u:
+                continue
+            try:
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+                p = (qs.get("p") or [""])[0]
+                if p.isdigit() and int(p) > 0:
+                    page = int(p)
+                    break
+            except Exception:
+                pass
+        return f"bili:{m.group(1)}:p{page}"
+    m = DOUYIN_ID_RE.search(blob)
+    if m:
+        return f"douyin:{m.group(1)}"
+    m = re.search(r"/(?:explore|discovery/item)/([0-9a-fA-F]{16,32})", blob)
+    if m:
+        return "xhs:" + m.group(1).lower()
+    if any(k in blob.lower() for k in ("kuaishou", "gifshow", "chenzhongtech")):
+        m = re.search(r"/(?:short-video|fw/photo|photo|playback)/([0-9A-Za-z_-]{6,})", blob)
+        if m:
+            return "ks:" + m.group(1)
+    vid = str(info.get("id") or "").strip()
+    if vid:
+        ext = str(info.get("extractor") or info.get("extractor_key") or "").lower()
+        ext = re.sub(r"[^a-z0-9]+", "", ext) or "media"
+        return f"{ext}:{vid}"
+    for u in candidates:
+        if not u:
+            continue
+        try:
+            p = urllib.parse.urlsplit(u)
+            drop = {"xsec_token", "xsec_source", "timestamp", "is_from_webapp", "sender_device"}
+            q = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=False)
+                 if not k.lower().startswith(("utm_", "share_")) and k.lower() not in drop]
+            return "url:" + urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path.rstrip("/"),
+                                                     urllib.parse.urlencode(sorted(q)), ""))
+        except Exception:
+            continue
+    return ""
+
+
+def get_download_record(url: str = "", info: dict = None, key: str = "") -> dict:
+    key = key or media_archive_key(url, info)
+    if not key:
+        return {}
+    with _archive_lock:
+        rec = _archive_store_locked().get(key)
+        return dict(rec) if isinstance(rec, dict) else {}
+
+
+def record_download(key: str, title: str, filepath: str = "", size=None, url: str = "") -> None:
+    if not key:
+        return
+    with _archive_lock:
+        store = _archive_store_locked()
+        store[key] = {
+            "title": str(title or ""),
+            "filename": Path(filepath).name if filepath else "",
+            "path": str(filepath or ""),
+            "size": size,
+            "url": str(url or ""),
+            "ts": now_ts(),
+        }
+        _save_archive_locked()
+
+
+def clear_download_archive() -> int:
+    with _archive_lock:
+        store = _archive_store_locked()
+        n = len(store)
+        store.clear()
+        _save_archive_locked()
+    return n
+
+
+def platform_display_name(extractor: str = "") -> str:
+    e = str(extractor or "").lower()
+    if "bili" in e or "哔哩哔哩" in str(extractor or ""):
+        return "哔哩哔哩"
+    if "douyin" in e or "抖音" in str(extractor or ""):
+        return "抖音"
+    if "xiaohongshu" in e or "红书" in str(extractor or ""):
+        return "小红书"
+    if "kuaishou" in e or "快手" in str(extractor or ""):
+        return "快手"
+    if "youtube" in e:
+        return "YouTube"
+    return str(extractor or "视频")
+
+
+def render_filename_template(template: str, meta: dict, fallback: str) -> str:
+    """按模板渲染文件名主体（不含扩展名）；未知占位符保留为空，结果为空时回退原标题。"""
+    tpl = str(template or "").strip()
+    if not tpl:
+        return ""
+    def repl(m):
+        key = m.group(1).lower()
+        val = meta.get(key)
+        if val is None:
+            return ""
+        return str(val)
+    out = FILENAME_TEMPLATE_TOKEN_RE.sub(repl, tpl)
+    out = re.sub(r"\s+", " ", out).strip(" ._-")
+    if not out:
+        return fallback or ""
+    return out
 
 
 # ----------------------------------------------------------------------------
@@ -869,23 +1049,273 @@ def check_app_update() -> dict:
     latest = tag[1:] if tag.lower().startswith("v") else tag
     latest = latest or VERSION
     asset = None
+    checksum_url = ""
     for a in data.get("assets") or []:
         name = str(a.get("name") or "")
-        if name.lower().endswith(".zip") and "win" in name.lower():
+        low = name.lower()
+        if low.endswith(".sha256.txt") or low.endswith(".sha256"):
+            checksum_url = str(a.get("browser_download_url") or "")
+        if asset is None and low.endswith(".zip") and "win" in low:
             asset = {"name": name, "size": a.get("size"), "download_url": a.get("browser_download_url"),
-                     "sha256": str(a.get("digest") or "").replace("sha256:", "")}
-            break
+                     "sha256": str(a.get("digest") or "").replace("sha256:", "").lower()}
+    if asset and not asset.get("sha256") and checksum_url:
+        try:
+            req_c = urllib.request.Request(checksum_url, headers={"User-Agent": f"ShanXiaZai/{VERSION}"})
+            with urllib.request.urlopen(req_c, timeout=7) as rc:
+                txt = rc.read(4096).decode("utf-8", "replace")
+            m = re.search(r"\b([0-9a-fA-F]{64})\b", txt)
+            if m:
+                asset["sha256"] = m.group(1).lower()
+        except Exception:
+            pass
     has_update = _version_key(latest) > _version_key(VERSION)
     return {
         "current": VERSION,
         "latest": latest,
         "has_update": has_update,
+        "can_auto_update": bool(FROZEN and os.name == "nt" and asset and asset.get("sha256")),
         "html_url": data.get("html_url") or f"https://github.com/{APP_REPO}/releases/latest",
         "published_at": data.get("published_at") or "",
         "notes": str(data.get("body") or "")[:800],
         "asset": asset,
         "message": f"发现新版本 v{latest}" if has_update else f"已是最新版本 v{VERSION}",
     }
+
+
+# ----------------------------------------------------------------------------
+# 应用内更新：下载 zip → SHA256 校验 → 后台脚本替换并重启
+# ----------------------------------------------------------------------------
+class UpdateCancelled(Exception):
+    pass
+
+
+_update_lock = threading.RLock()
+_update_task = None
+_update_event = None
+
+
+def _public_update_task() -> dict:
+    with _update_lock:
+        if not _update_task:
+            return {"status": "idle", "message": ""}
+        out = dict(_update_task)
+        out["percent"] = (round(out.get("downloaded", 0) * 100.0 / out["total"], 1)
+                          if out.get("total") else 0)
+        return out
+
+
+def _set_update_task(**fields) -> dict:
+    with _update_lock:
+        if _update_task is not None:
+            _update_task.update(fields)
+        return _public_update_task()
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def start_app_update_download() -> dict:
+    """检查最新 Release 并后台下载与校验；同一时间只允许一个更新任务。"""
+    global _update_task, _update_event
+    with _update_lock:
+        if _update_task and _update_task.get("status") in ("downloading", "verifying"):
+            return _public_update_task()
+    info = check_app_update()
+    if not info.get("has_update"):
+        raise UserError("当前已是最新版本")
+    asset = info.get("asset") or {}
+    download_url = str(asset.get("download_url") or "")
+    expected = str(asset.get("sha256") or "").lower()
+    prefix = f"https://github.com/{APP_REPO}/releases/download/"
+    if not download_url.startswith(prefix):
+        raise UserError("安装包地址异常，请前往 GitHub 下载")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise UserError("发行包缺少 SHA256 校验值，请前往 GitHub 下载")
+    version = str(info.get("latest") or "")
+    filename = safe_filename(str(asset.get("name") or f"ShanXiaZai-{version}-win-x64.zip"), max_len=120)
+    if not filename.lower().endswith(".zip"):
+        filename += ".zip"
+    UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+    zip_path = UPDATE_DIR / filename
+    part_path = zip_path.with_name(zip_path.name + ".part")
+    ev = threading.Event()
+    with _update_lock:
+        _update_event = ev
+        _update_task = {
+            "status": "downloading", "version": version, "asset": filename,
+            "downloaded": 0, "total": int(asset.get("size") or 0),
+            "speed": None, "message": "准备下载…", "error": None,
+            "path": str(zip_path), "sha256": expected, "started_at": now_ts(),
+        }
+
+    def finish_error(msg: str):
+        _set_update_task(status="error", error=msg, message=msg, speed=None)
+
+    def run():
+        try:
+            # 已有完整且校验通过的包：直接复用
+            if zip_path.is_file() and _sha256_file(zip_path) == expected:
+                _set_update_task(status="ready", downloaded=zip_path.stat().st_size,
+                                 total=zip_path.stat().st_size, message="已下载并通过校验，可立即安装")
+                return
+            try:
+                if part_path.exists():
+                    part_path.unlink()
+            except Exception:
+                pass
+            req = urllib.request.Request(download_url, headers={
+                "User-Agent": f"ShanXiaZai/{VERSION}", "Accept": "application/octet-stream"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                cl = r.headers.get("Content-Length")
+                total = int(cl) if cl and cl.isdigit() else int(asset.get("size") or 0)
+                _set_update_task(total=total, message="正在下载更新…")
+                done = 0
+                t0 = time.time()
+                last_ui = 0.0
+                with open(part_path, "wb") as f:
+                    while True:
+                        if ev.is_set():
+                            raise UpdateCancelled()
+                        chunk = r.read(256 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        done += len(chunk)
+                        now = time.time()
+                        if now - last_ui >= 0.35:
+                            last_ui = now
+                            speed = done / max(0.001, now - t0)
+                            _set_update_task(downloaded=done, total=total or done, speed=round(speed, 1),
+                                             message="正在下载更新…")
+            if ev.is_set():
+                raise UpdateCancelled()
+            size_done = part_path.stat().st_size
+            _set_update_task(status="verifying", downloaded=size_done, total=size_done or _update_task.get("total"),
+                             speed=None, message="正在校验 SHA256…")
+            actual = _sha256_file(part_path)
+            if actual.lower() != expected:
+                try:
+                    part_path.unlink()
+                except Exception:
+                    pass
+                finish_error("更新包 SHA256 校验失败，已删除安装包")
+                return
+            if zip_path.exists():
+                try:
+                    zip_path.unlink()
+                except Exception:
+                    pass
+            part_path.replace(zip_path)
+            _set_update_task(status="ready", downloaded=zip_path.stat().st_size,
+                             total=zip_path.stat().st_size, message="已下载并通过校验，可立即安装")
+        except UpdateCancelled:
+            try:
+                if part_path.exists():
+                    part_path.unlink()
+            except Exception:
+                pass
+            _set_update_task(status="cancelled", speed=None, message="已取消下载", error=None)
+        except Exception as exc:
+            try:
+                if part_path.exists():
+                    part_path.unlink()
+            except Exception:
+                pass
+            finish_error(f"下载更新失败：{str(exc)[:160]}")
+
+    threading.Thread(target=run, name="app-update-download", daemon=True).start()
+    return _public_update_task()
+
+
+def cancel_app_update_download() -> dict:
+    with _update_lock:
+        ev = _update_event
+        if ev:
+            ev.set()
+        if _update_task and _update_task.get("status") in ("downloading", "verifying"):
+            _update_task["message"] = "正在取消…"
+        return _public_update_task()
+
+
+def _ps_single_quote(text: str) -> str:
+    return "'" + str(text).replace("'", "''") + "'"
+
+
+def build_update_apply_script(pid: int, zip_path: Path, dest_dir: Path, log_path: Path) -> str:
+    """生成等待当前进程退出 → 解压 → robocopy 替换 → 重新启动的 PowerShell 脚本。"""
+    return "\n".join([
+        "$ErrorActionPreference = 'Stop'",
+        f"$pid0 = {int(pid)}",
+        f"$zip = {_ps_single_quote(str(zip_path))}",
+        f"$dest = {_ps_single_quote(str(dest_dir))}",
+        f"$log = {_ps_single_quote(str(log_path))}",
+        "$stage = Join-Path $env:TEMP ('sxd_update_' + [guid]::NewGuid().ToString('N').Substring(0,8))",
+        "try {",
+        "  $deadline = (Get-Date).AddSeconds(40)",
+        "  while ((Get-Process -Id $pid0 -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }",
+        "  Start-Sleep -Milliseconds 600",
+        "  Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force",
+        "  $src = Join-Path $stage '闪下载'",
+        "  if (-not (Test-Path -LiteralPath (Join-Path $src '闪下载.exe'))) {",
+        "    $exe = Get-ChildItem -LiteralPath $stage -Recurse -Filter '闪下载.exe' | Select-Object -First 1",
+        "    if ($exe) { $src = $exe.DirectoryName }",
+        "  }",
+        "  if (-not (Test-Path -LiteralPath (Join-Path $src '闪下载.exe'))) { throw '更新包内未找到 闪下载.exe' }",
+        "  & robocopy $src $dest /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null",
+        "  if ($LASTEXITCODE -ge 8) { throw ('robocopy failed: ' + $LASTEXITCODE) }",
+        "  Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue",
+        "  Start-Process -FilePath (Join-Path $dest '闪下载.exe') -WorkingDirectory $dest",
+        "} catch {",
+        "  try { Set-Content -LiteralPath $log -Value $_.Exception.Message -Encoding UTF8 } catch {}",
+        "} finally {",
+        "  Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue",
+        "}",
+    ]) + "\n"
+
+
+def apply_app_update() -> dict:
+    """Windows 冻结版：校验更新包后启动后台替换脚本；调用方负责随后退出当前进程。"""
+    if os.name != "nt" or not FROZEN:
+        raise UserError("开发模式不支持自动替换，请前往 GitHub 下载安装包")
+    with _update_lock:
+        task = dict(_update_task or {})
+    if task.get("status") != "ready":
+        raise UserError("更新包尚未下载完成，请先下载更新")
+    zip_path = Path(task.get("path") or "")
+    expected = str(task.get("sha256") or "").lower()
+    if not zip_path.is_file():
+        raise UserError("更新包不存在，请重新下载")
+    if _sha256_file(zip_path) != expected:
+        raise UserError("更新包校验失败，请重新下载")
+    queued, running = active_job_counts()
+    if queued or running:
+        raise UserError("还有下载任务在进行，请等待完成或取消后再安装更新")
+    dest_dir = Path(sys.executable).resolve().parent
+    UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = UPDATE_DIR / "update_error.log"
+    try:
+        if log_path.exists():
+            log_path.unlink()
+    except Exception:
+        pass
+    script_path = UPDATE_DIR / "apply_update.ps1"
+    script_path.write_text(build_update_apply_script(os.getpid(), zip_path, dest_dir, log_path), encoding="utf-8-sig")
+    flags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script_path)],
+        cwd=str(UPDATE_DIR), creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        close_fds=True,
+    )
+    _set_update_task(status="applying", message="即将退出并自动重启安装…")
+    return {"restarting": True, "version": task.get("version") or "", "script": str(script_path)}
 
 
 def read_app_logs(max_lines: int = 300) -> dict:
@@ -1249,10 +1679,25 @@ def _browser_has_login_wall(body: str) -> bool:
     return any(m in low for m in markers)
 
 
-def parse_profile_with_browser(url: str, info: dict, limit: int) -> dict:
-    """实验性主页抓取：无头 Edge 打开主页 → 滚动 → 从 DOM 锚点收集作品链接。"""
+class HomepageCancelled(Exception):
+    pass
+
+
+def parse_profile_with_browser(url: str, info: dict, limit: int, progress_cb=None, cancel_event=None) -> dict:
+    """实验性主页抓取：无头 Edge 打开主页 → 滚动 → 从 DOM 锚点收集作品链接；支持进度回调与取消。"""
     platform = info.get("platform") or ""
     name = _HOMEPAGE_NAMES.get(platform, platform)
+
+    def _cancelled() -> bool:
+        return bool(cancel_event and cancel_event.is_set())
+
+    def _report(found: int, message: str = ""):
+        if progress_cb:
+            progress_cb({"found": int(found), "limit": limit,
+                         "message": message or f"正在抓取主页作品 {int(found)}/{limit}…"})
+
+    if _cancelled():
+        raise HomepageCancelled()
     if platform not in _HOMEPAGE_NAMES:
         raise UserError("这个平台暂不支持浏览器主页抓取")
     if os.name != "nt" or not _HAS_WEBSOCKET:
@@ -1261,8 +1706,12 @@ def parse_profile_with_browser(url: str, info: dict, limit: int) -> dict:
     if not edge:
         raise UserError("未找到 Microsoft Edge，无法抓取主页")
     limit = max(1, min(50, int(limit or 30)))
+    _report(0, "正在打开主页…")
     if not _HOMEPAGE_EDGE_SLOT.acquire(timeout=6.0):
         raise UserError("主页抓取浏览器正忙，请稍后再试")
+    if _cancelled():
+        _HOMEPAGE_EDGE_SLOT.release()
+        raise HomepageCancelled()
     proc = None
     ws = None
     try:
@@ -1301,13 +1750,19 @@ def parse_profile_with_browser(url: str, info: dict, limit: int) -> dict:
         # 等页面基本加载完成
         end = time.time() + 12.0
         while time.time() < end:
+            if _cancelled():
+                raise HomepageCancelled()
             try:
                 if _homepage_eval(cdp, "document.readyState", timeout=2.0) == "complete":
                     break
             except Exception:
                 pass
             time.sleep(0.25)
-        time.sleep(1.2)
+        sleep_end = time.time() + 1.2
+        while time.time() < sleep_end:
+            if _cancelled():
+                raise HomepageCancelled()
+            time.sleep(0.1)
 
         anchors: dict = {}
         last_snapshot = None
@@ -1316,6 +1771,8 @@ def parse_profile_with_browser(url: str, info: dict, limit: int) -> dict:
         page_title = ""
         body_text = ""
         for _round in range(10):
+            if _cancelled():
+                raise HomepageCancelled()
             try:
                 snap = _homepage_eval(cdp, _HOMEPAGE_COLLECT_JS, timeout=5.0) or {}
             except Exception:
@@ -1328,6 +1785,7 @@ def parse_profile_with_browser(url: str, info: dict, limit: int) -> dict:
                 if isinstance(a, dict) and a.get("href"):
                     anchors.setdefault(a["href"], a)
             entries = homepages.extract_profile_entries(platform, list(anchors.values()), limit, body_text)
+            _report(len(entries))
             if len(entries) >= limit:
                 break
             height = snap.get("height") or 0
@@ -1344,10 +1802,17 @@ def parse_profile_with_browser(url: str, info: dict, limit: int) -> dict:
                 _homepage_eval(cdp, "window.scrollTo(0, document.documentElement.scrollHeight); true", timeout=3.0)
             except Exception:
                 break
-            # 页面异步加载作品卡片，给接口返回留时间
-            time.sleep(1.1)
+            # 页面异步加载作品卡片，给接口返回留时间（期间可取消）
+            sleep_end = time.time() + 1.1
+            while time.time() < sleep_end:
+                if _cancelled():
+                    raise HomepageCancelled()
+                time.sleep(0.1)
 
+        if _cancelled():
+            raise HomepageCancelled()
         entries = homepages.extract_profile_entries(platform, list(anchors.values()), limit, body_text)
+        _report(len(entries), f"已抓取 {len(entries)} 个作品")
         if not entries:
             reason = "captcha" if any(k in (body_text or "").lower() for k in ("验证码", "安全验证", "captcha", "verify", "滑块")) else None
             if reason is None and _browser_has_login_wall(body_text):
@@ -1372,6 +1837,8 @@ def parse_profile_with_browser(url: str, info: dict, limit: int) -> dict:
         )
         result["info"]["uploader"] = title
         return result
+    except HomepageCancelled:
+        raise
     except UserError:
         raise
     except Exception as exc:
@@ -1902,6 +2369,239 @@ def parse_douyin(url: str, force_refresh: bool = False) -> dict:
 
 
 # ----------------------------------------------------------------------------
+# 快手单条作品解析（借鉴 KS-Downloader：移动页 SSR 状态直出无水印多档清晰度）
+# ----------------------------------------------------------------------------
+KUAISHOU_PHOTO_RE = re.compile(r"/(?:short-video|fw/photo|photo|playback)/([0-9A-Za-z_-]{6,})")
+
+
+def is_kuaishou_url(url: str) -> bool:
+    h = host_of(url)
+    if not any(k in h for k in ("kuaishou.com", "kuaishou.cn", "gifshow.com", "chenzhongtech.com")):
+        return False
+    try:
+        path = urllib.parse.urlparse(url).path or ""
+    except Exception:
+        path = ""
+    if "/profile/" in path:
+        return False
+    if KUAISHOU_PHOTO_RE.search(path):
+        return True
+    if h.startswith("v.") and len(path.strip("/")) >= 3:
+        return True
+    if h in ("www.kuaishou.com", "kuaishou.com") and path.startswith("/f/") and len(path) > 4:
+        return True
+    return False
+
+
+def _resolve_kuaishou_url(url: str) -> str:
+    """短链 / 分享码跳转成短剧作品长链；拿不到作品 ID 时原样返回。"""
+    if KUAISHOU_PHOTO_RE.search(urllib.parse.urlparse(url).path or ""):
+        return url
+    try:
+        req = urllib.request.Request(url, headers={
+            "User-Agent": MOBILE_UA,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+        })
+        with urllib.request.urlopen(req, timeout=12) as r:
+            return r.geturl() or url
+    except Exception:
+        return url
+
+
+def _find_kuaishou_photo(obj):
+    """在快手移动页 window.INIT_STATE 的各个缓存值里找含视频信息的 photo 对象。"""
+    if isinstance(obj, dict):
+        p = obj.get("photo")
+        if isinstance(p, dict) and (p.get("mainMvUrls") or isinstance(p.get("manifest"), dict)):
+            return p
+        for v in obj.values():
+            hit = _find_kuaishou_photo(v)
+            if hit:
+                return hit
+    elif isinstance(obj, list):
+        for v in obj:
+            hit = _find_kuaishou_photo(v)
+            if hit:
+                return hit
+    return None
+
+
+def _extract_kuaishou_photo(html: str):
+    m = re.search(r"window\.INIT_STATE\s*=\s*(\{.*?\})\s*;?\s*</script>", html or "", re.S)
+    if not m:
+        return None
+    try:
+        state = json.loads(m.group(1))
+    except Exception:
+        return None
+    return _find_kuaishou_photo(state)
+
+
+def parse_kuaishou(url: str) -> dict:
+    final_url = _resolve_kuaishou_url(url)
+    pm = KUAISHOU_PHOTO_RE.search(urllib.parse.urlparse(final_url).path or "")
+    if not pm:
+        raise UserError("快手链接无法识别：请粘贴作品分享链接（v.kuaishou.com 或 /short-video/ 开头）")
+    photo_id = pm.group(1)
+    page_url = f"https://m.gifshow.com/fw/photo/{photo_id}"
+    try:
+        _, _, _, raw = fetch_raw(page_url, ua=MOBILE_UA, referer="https://m.kuaishou.com/", timeout=15)
+    except Exception as exc:
+        raise UserError(f"快手作品页打开失败：{str(exc)[:120]}")
+    photo = _extract_kuaishou_photo(raw.decode("utf-8", "replace"))
+    if not photo:
+        raise UserError("快手作品解析失败：作品可能已删除、需要登录或触发了验证")
+
+    caption = str(photo.get("caption") or "").strip()
+    title = re.sub(r"\s+", " ", caption).strip() or f"快手作品 {photo_id}"
+    if len(title) > 120:
+        title = title[:120].rstrip() + "…"
+    author = str(photo.get("userName") or "").strip()
+    ext_params = photo.get("ext_params") if isinstance(photo.get("ext_params"), dict) else {}
+    duration_ms = photo.get("duration") or ext_params.get("video") or 0
+    try:
+        duration = int(round(float(duration_ms) / 1000.0)) if duration_ms else None
+    except Exception:
+        duration = None
+    ts_ms = photo.get("timestamp")
+    upload_date = None
+    if isinstance(ts_ms, (int, float)) and ts_ms > 0:
+        try:
+            upload_date = time.strftime("%Y-%m-%d", time.localtime(ts_ms / 1000.0))
+        except Exception:
+            upload_date = None
+
+    reps = []
+    manifest = photo.get("manifest")
+    if isinstance(manifest, dict):
+        for a in manifest.get("adaptationSet") or []:
+            if not isinstance(a, dict):
+                continue
+            for r in a.get("representation") or []:
+                if not isinstance(r, dict) or not (r.get("url") or r.get("backupUrl")):
+                    continue
+                try:
+                    h = int(r.get("height") or 0)
+                except Exception:
+                    h = 0
+                url_r = r.get("url") or (r.get("backupUrl") or [None])[0]
+                if not url_r:
+                    continue
+                reps.append({"raw": r, "height": h, "url": url_r})
+
+    # 同一高度优先码率最高的那档（AVC/HEVC 混合时保留画质最高的一条）
+    best_by_height = {}
+    fallback_reps = []
+    for item in reps:
+        r = item["raw"]
+        if item["height"] > 0:
+            br = float(r.get("avgBitrate") or r.get("maxBitrate") or 0)
+            cur = best_by_height.get(item["height"])
+            if cur is None or br > cur[0]:
+                best_by_height[item["height"]] = (br, item)
+        else:
+            fallback_reps.append(item)
+    ordered = [best_by_height[h][1] for h in sorted(best_by_height.keys(), reverse=True)]
+    ordered += fallback_reps
+    if not ordered and photo.get("mainMvUrls"):
+        for it in photo.get("mainMvUrls") or []:
+            if isinstance(it, dict) and it.get("url"):
+                ordered.append({"raw": {"avgBitrate": None}, "height": int(photo.get("height") or 0), "url": it["url"]})
+                break
+
+    if not ordered:
+        raise UserError("快手作品里没有可下载的视频（图集作品暂不支持）")
+
+    public_opts, internal = [], {}
+    for idx, item in enumerate(ordered[:6]):
+        r = item["raw"]
+        h = item["height"]
+        oid = f"v{idx}"
+        codec_raw = str(r.get("videoCodec") or "").lower()
+        codec = "H.265" if "hevc" in codec_raw or "h265" in codec_raw else ("H.264" if "avc" in codec_raw or "h264" in codec_raw else "")
+        try:
+            kbps = int(round(float(r.get("avgBitrate") or 0)))
+            if not kbps and r.get("maxBitrate"):
+                kbps = int(round(float(r.get("maxBitrate")) * 0.7))
+        except Exception:
+            kbps = 0
+        fps = r.get("frameRate") or ext_params.get("interval")
+        try:
+            fps_int = int(round(float(fps))) if fps else None
+        except Exception:
+            fps_int = None
+        note_bits = [x for x in (codec, f"{kbps} kbps" if kbps else "", f"{fps_int}fps" if fps_int and fps_int >= 45 else "", str(r.get("qualityLabel") or "")) if x]
+        label = _height_label(h) if h else "原始画质"
+        size = r.get("fileSize")
+        try:
+            size = int(size) if size else None
+        except Exception:
+            size = None
+        public_opts.append({
+            "id": oid, "kind": "video", "label": label,
+            "note": ("推荐 · " if idx == 0 else "") + (" · ".join(note_bits) or "视频"),
+            "ext": "mp4", "size": size, "recommended": idx == 0,
+            "height": h or None, "fps": fps_int, "bitrate_kbps": kbps or None,
+        })
+        internal[oid] = {
+            "id": oid, "kind": "video", "label": label, "ext": "mp4", "size": size,
+            "direct_url": item["url"],
+            "http_headers": {"User-Agent": MOBILE_UA, "Referer": "https://m.gifshow.com/"},
+        }
+
+    best = ordered[0]
+    if FFMPEG_EXE:
+        public_opts.append({
+            "id": "a_mp3", "kind": "audio", "label": "音频 · MP3",
+            "note": "320 kbps 转码", "ext": "mp3", "size": best["raw"].get("fileSize") or None,
+            "recommended": False,
+        })
+        internal["a_mp3"] = {
+            "id": "a_mp3", "kind": "audio", "label": "音频 · MP3", "ext": "mp3",
+            "direct_url": best["url"],
+            "http_headers": {"User-Agent": MOBILE_UA, "Referer": "https://m.gifshow.com/"},
+        }
+
+    cover_url = ""
+    for c in photo.get("coverUrls") or []:
+        if isinstance(c, dict) and c.get("url"):
+            cover_url = c["url"]
+            break
+    thumb_bytes, thumb_ct = None, None
+    if cover_url:
+        public_opts.append({
+            "id": "c0", "kind": "cover", "label": "封面图", "note": "原图 JPG",
+            "ext": "jpg", "size": None, "recommended": False,
+        })
+        internal["c0"] = {"id": "c0", "kind": "cover", "label": "封面图", "ext": "jpg", "url": cover_url}
+        try:
+            thumb_bytes, thumb_ct = fetch_bytes(cover_url, ua=MOBILE_UA, referer="https://m.gifshow.com/", timeout=10)
+        except Exception:
+            pass
+
+    webpage_url = f"https://www.kuaishou.com/short-video/{photo_id}"
+    return {
+        "data": {
+            "kind": "media",
+            "url": webpage_url,
+            "info": {
+                "id": photo_id,
+                "title": title, "uploader": author, "duration": duration,
+                "upload_date": upload_date, "view_count": photo.get("viewCount"),
+                "extractor": "快手", "webpage_url": webpage_url,
+            },
+            "options": public_opts,
+        },
+        "internal_options": internal,
+        "engine": "direct",
+        "source_url": webpage_url,
+        "thumb": (thumb_bytes, thumb_ct) if thumb_bytes else None,
+        "gallery_urls": [],
+    }
+
+
+# ----------------------------------------------------------------------------
 # 哔哩哔哩附加信息（多 P / 弹幕）
 # ----------------------------------------------------------------------------
 def resolve_short_url(url: str) -> str:
@@ -2230,6 +2930,9 @@ def build_ytdlp_result(info: dict, source_url: str, bm: dict = None) -> dict:
         made += 1
 
     if not public_opts:
+        ext_raw = str(info.get("extractor_key") or info.get("extractor") or "").lower()
+        if not vids and ("xiaohongshu" in ext_raw or "红书" in ext_raw):
+            raise UserError("这篇小红书笔记没有可下载的视频（纯图文笔记暂不支持）")
         # 兜底：站点没有提供高度信息
         vids_sorted = sorted(vids, key=lambda f: (-(_fsize(f) or 0), -(f.get("tbr") or 0)))
         if vids_sorted:
@@ -2379,6 +3082,7 @@ def build_ytdlp_result(info: dict, source_url: str, bm: dict = None) -> dict:
             "kind": "media",
             "url": webpage_url,
             "info": {
+                "id": info.get("id") or "",
                 "title": title,
                 "uploader": uploader,
                 "duration": duration,
@@ -2544,14 +3248,22 @@ def _parse_homepage_ytdlp(url: str, hp: dict, limit: int) -> dict:
     return res
 
 
-def parse_homepage(url: str, hp: dict) -> dict:
+def parse_homepage(url: str, hp: dict, progress_cb=None, cancel_event=None) -> dict:
     platform = (hp or {}).get("platform") or ""
     limit = _homepage_limit()
     if platform in ("xiaohongshu", "douyin"):
-        return parse_profile_with_browser(url, hp, min(limit, 50))
+        return parse_profile_with_browser(url, hp, min(limit, 50), progress_cb=progress_cb, cancel_event=cancel_event)
     if platform == "kuaishou":
-        raise UserError("快手主页批量暂不支持：当前 yt-dlp 解析引擎没有可用的快手解析器")
-    return _parse_homepage_ytdlp(url, hp, limit)
+        raise UserError("快手主页批量暂不支持；快手单条作品可直接粘贴分享链接下载")
+    if progress_cb:
+        progress_cb({"found": 0, "limit": limit, "message": "正在获取主页列表…"})
+    if cancel_event and cancel_event.is_set():
+        raise HomepageCancelled()
+    res = _parse_homepage_ytdlp(url, hp, limit)
+    if progress_cb:
+        n = len(((res or {}).get("playlist") or {}).get("entries") or [])
+        progress_cb({"found": n, "limit": limit, "message": f"已获取 {n} 个作品"})
+    return res
 
 
 def parse_any(raw_text: str, force_refresh: bool = False) -> dict:
@@ -2568,16 +3280,19 @@ def parse_any(raw_text: str, force_refresh: bool = False) -> dict:
             if hp2:
                 url, hp = resolved, hp2
     if hp:
-        return parse_homepage(url, hp)
+        return decorate_playlist_result(parse_homepage(url, hp))
     if is_douyin_url(url):
         result = parse_douyin(url, force_refresh=force_refresh)
+        return finish_media_session(result)
+    if is_kuaishou_url(url):
+        result = parse_kuaishou(url)
         return finish_media_session(result)
     bm = None
     if "bilibili.com" in host_of(url) or "b23.tv" in host_of(url):
         resolved = resolve_short_url(url)
         bm = bilibili_meta(resolved)
         if bm and len(bm["pages"]) > 1 and not bm["has_p"]:
-            return build_bili_playlist(bm, url)
+            return decorate_playlist_result(build_bili_playlist(bm, url))
         # b23 短链解析成标准链接后再交给 yt-dlp，更稳
         if resolved and resolved != url and "bilibili.com" in host_of(resolved):
             result = parse_ytdlp(resolved, bm)
@@ -2585,7 +3300,7 @@ def parse_any(raw_text: str, force_refresh: bool = False) -> dict:
             return finish_media_session(result)
     result = parse_ytdlp(url, bm)
     if isinstance(result, dict) and result.get("kind") == "playlist":
-        return result
+        return decorate_playlist_result(result)
     return finish_media_session(result)
 
 
@@ -2789,6 +3504,211 @@ def cancel_batch_parse(batch_id: str) -> dict:
         return _public_batch_state(st)
 
 
+# ----------------------------------------------------------------------------
+# 主页抓取 / 合集入队：后台任务（实时进度、取消、失败重试）
+# ----------------------------------------------------------------------------
+_homepage_tasks_lock = threading.RLock()
+_homepage_tasks = {}
+_homepage_events = {}
+_playlist_tasks_lock = threading.RLock()
+_playlist_tasks = {}
+_playlist_events = {}
+
+
+def _prune_old_tasks(store: dict, keep: int = 20) -> None:
+    if len(store) <= keep:
+        return
+    items = sorted(store.items(), key=lambda kv: kv[1].get("created_at") or 0)
+    for tid, st in items[: len(store) - keep]:
+        if st.get("status") != "running":
+            store.pop(tid, None)
+
+
+def start_homepage_parse(raw_text: str) -> dict:
+    """主页批量解析异步任务：立即返回任务 ID，前端轮询抓取数量并支持取消。"""
+    url = extract_url(raw_text)
+    if not url:
+        raise UserError("请先输入主页链接或分享文案")
+    hp = homepages.detect_homepage(url)
+    if not hp and homepages.is_profile_short_url(url):
+        resolved = homepages.resolve_short_url(url)
+        if resolved and resolved != url:
+            hp2 = homepages.detect_homepage(resolved)
+            if hp2:
+                url, hp = resolved, hp2
+    if not hp:
+        raise UserError("不是主页链接，请直接解析视频链接")
+    limit = _homepage_limit()
+    tid = uuid.uuid4().hex[:10]
+    ev = threading.Event()
+    st = {
+        "id": tid, "status": "running", "found": 0, "limit": limit,
+        "message": "正在准备抓取主页…", "result": None, "error": None, "created_at": now_ts(),
+    }
+    with _homepage_tasks_lock:
+        _prune_old_tasks(_homepage_tasks)
+        _homepage_tasks[tid] = st
+        _homepage_events[tid] = ev
+
+    def progress(info):
+        if not isinstance(info, dict):
+            return
+        with _homepage_tasks_lock:
+            if st.get("status") != "running":
+                return
+            try:
+                st["found"] = int(info.get("found") or 0)
+                lim = info.get("limit")
+                if lim:
+                    st["limit"] = int(lim)
+            except Exception:
+                pass
+            if info.get("message"):
+                st["message"] = str(info.get("message"))
+
+    def run():
+        try:
+            res = parse_homepage(url, hp, progress_cb=progress, cancel_event=ev)
+            res = decorate_playlist_result(res)
+            with _homepage_tasks_lock:
+                st["result"] = res
+                st["found"] = len(((res or {}).get("playlist") or {}).get("entries") or [])
+                st["status"] = "done"
+                st["message"] = f"共 {st['found']} 个作品"
+        except HomepageCancelled:
+            with _homepage_tasks_lock:
+                st["status"] = "cancelled"
+                st["message"] = "已取消"
+        except Exception as exc:
+            with _homepage_tasks_lock:
+                st["status"] = "error"
+                st["error"] = _batch_error_text(exc)
+                st["message"] = st["error"]
+        finally:
+            with _homepage_tasks_lock:
+                _homepage_events.pop(tid, None)
+
+    threading.Thread(target=run, name=f"homepage-{tid}", daemon=True).start()
+    with _homepage_tasks_lock:
+        return dict(st)
+
+
+def get_homepage_task(task_id: str) -> dict:
+    with _homepage_tasks_lock:
+        st = _homepage_tasks.get(task_id)
+        if not st:
+            raise UserError("主页解析任务不存在或已过期")
+        return dict(st)
+
+
+def cancel_homepage_task(task_id: str) -> dict:
+    with _homepage_tasks_lock:
+        st = _homepage_tasks.get(task_id)
+        if not st:
+            raise UserError("主页解析任务不存在或已过期")
+        ev = _homepage_events.get(task_id)
+        if ev:
+            ev.set()
+        if st.get("status") == "running":
+            st["message"] = "正在取消…"
+        return dict(st)
+
+
+def _preview_unique_playlist_entries(entries) -> list:
+    cleaned = []
+    seen = set()
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
+        u = str(e.get("url") or "").strip()
+        if not u or u in seen:
+            continue
+        seen.add(u)
+        cleaned.append({"url": u, "title": str(e.get("title") or u), "index": e.get("index")})
+    return cleaned
+
+
+def start_playlist_jobs(entries, folder: str = "", skip_downloaded: bool = True) -> dict:
+    """合集/主页一键入队异步任务：逐项回传进度，可取消，返回成功/跳过/失败明细供重试。"""
+    if not isinstance(entries, list):
+        raise UserError("缺少合集分P列表")
+    cleaned = _preview_unique_playlist_entries(entries)
+    if not cleaned:
+        raise UserError("合集里没有可下载的分P")
+    max_jobs = int(get_settings().get("playlist_jobs") or MAX_PLAYLIST_JOBS)
+    cleanup = [dict(x) for x in entries if isinstance(x, dict)]
+    planned = min(len(cleaned), max_jobs)
+    tid = uuid.uuid4().hex[:10]
+    ev = threading.Event()
+    st = {
+        "id": tid, "status": "running", "done": 0, "total": planned, "current_title": "",
+        "message": "正在准备入队…", "result": None, "error": None,
+        "added": [], "failed": [], "skipped": [], "truncated": len(cleaned) > max_jobs,
+        "created_at": now_ts(),
+    }
+    with _playlist_tasks_lock:
+        _prune_old_tasks(_playlist_tasks)
+        _playlist_tasks[tid] = st
+        _playlist_events[tid] = ev
+
+    def progress(pos, total, title, outcome):
+        with _playlist_tasks_lock:
+            if st.get("status") != "running":
+                return
+            st["done"] = int(pos)
+            st["total"] = int(total)
+            st["current_title"] = str(title or "")
+            st["message"] = f"正在加入 {int(pos)}/{int(total)}…"
+
+    def run():
+        try:
+            res = add_playlist_jobs(entries, folder=folder, skip_downloaded=skip_downloaded,
+                                    progress_cb=progress, cancel_event=ev)
+            with _playlist_tasks_lock:
+                st["result"] = res
+                st["added"] = res.get("added") or []
+                st["failed"] = res.get("failed") or []
+                st["skipped"] = res.get("skipped") or []
+                st["total"] = res.get("total") or st["total"]
+                st["truncated"] = bool(res.get("truncated"))
+                st["status"] = "cancelled" if res.get("cancelled") else "done"
+                st["message"] = "已取消" if res.get("cancelled") else f"已加入 {len(st['added'])} 个"
+                st["done"] = len(st["added"]) + len(st["failed"]) + len(st["skipped"])
+        except Exception as exc:
+            with _playlist_tasks_lock:
+                st["status"] = "error"
+                st["error"] = _batch_error_text(exc)
+                st["message"] = st["error"]
+        finally:
+            with _playlist_tasks_lock:
+                _playlist_events.pop(tid, None)
+
+    threading.Thread(target=run, name=f"playlist-{tid}", daemon=True).start()
+    with _playlist_tasks_lock:
+        return dict(st)
+
+
+def get_playlist_task(task_id: str) -> dict:
+    with _playlist_tasks_lock:
+        st = _playlist_tasks.get(task_id)
+        if not st:
+            raise UserError("合集入队任务不存在或已过期")
+        return dict(st)
+
+
+def cancel_playlist_task(task_id: str) -> dict:
+    with _playlist_tasks_lock:
+        st = _playlist_tasks.get(task_id)
+        if not st:
+            raise UserError("合集入队任务不存在或已过期")
+        ev = _playlist_events.get(task_id)
+        if ev:
+            ev.set()
+        if st.get("status") == "running":
+            st["message"] = "正在取消…"
+        return dict(st)
+
+
 def finish_media_session(result: dict) -> dict:
     sess = create_session({
         "engine": result["engine"],
@@ -2801,7 +3721,32 @@ def finish_media_session(result: dict) -> dict:
     out = dict(result["data"])
     out["sid"] = sess["sid"]
     out["has_thumb"] = bool(result.get("thumb"))
+    rec = get_download_record(result.get("source_url") or out.get("url") or "", out.get("info") or {})
+    out["downloaded"] = bool(rec)
+    if rec:
+        out["downloaded_at"] = rec.get("ts")
+        out["downloaded_file"] = rec.get("filename") or ""
     return out
+
+
+def decorate_playlist_result(res: dict) -> dict:
+    """给合集 / 主页结果的每个条目补上「已下载」标记与计数。"""
+    if not isinstance(res, dict) or res.get("kind") != "playlist":
+        return res
+    pl = res.get("playlist")
+    if not isinstance(pl, dict):
+        return res
+    done = 0
+    for e in pl.get("entries") or []:
+        if not isinstance(e, dict):
+            continue
+        rec = get_download_record(e.get("url") or "")
+        e["downloaded"] = bool(rec)
+        if rec:
+            e["downloaded_at"] = rec.get("ts")
+            done += 1
+    res["downloaded_count"] = done
+    return res
 
 
 # ----------------------------------------------------------------------------
@@ -2901,7 +3846,7 @@ def load_jobs() -> None:
         save_jobs(force=True)
 
 
-def add_job(sid: str, option_id: str) -> dict:
+def add_job(sid: str, option_id: str, folder: str = "", playlist_index=None) -> dict:
     sess = get_session(sid)
     if not sess:
         raise UserError("解析结果已过期，请重新解析链接")
@@ -2912,6 +3857,9 @@ def add_job(sid: str, option_id: str) -> dict:
     data = sess.get("data") or {}
     info = data.get("info") or {}
     job_id = uuid.uuid4().hex[:10]
+    source_url = sess.get("source_url") or data.get("url") or ""
+    archive_key = media_archive_key(source_url, info)
+    already = get_download_record(key=archive_key) if archive_key else {}
     pub_opt = None
     for o in data.get("options") or []:
         if o.get("id") == option_id:
@@ -2932,7 +3880,10 @@ def add_job(sid: str, option_id: str) -> dict:
             has_thumb = False
     job = {
         "id": job_id,
-        "url": sess.get("source_url") or data.get("url") or "",
+        "url": source_url,
+        "archive_key": archive_key,
+        "downloaded_before": bool(already),
+        "folder": str(folder or "").strip(),
         "title": info.get("title") or "未命名视频",
         "uploader": info.get("uploader") or "",
         "extractor": info.get("extractor") or "",
@@ -2957,10 +3908,16 @@ def add_job(sid: str, option_id: str) -> dict:
         "thumb_url": f"/api/jobthumb/{job_id}" if has_thumb else None,
     }
     payload = {
-        "url": sess.get("source_url") or data.get("url") or "",
+        "url": source_url,
+        "archive_key": archive_key,
         "opt": dict(opt),
         "engine": sess.get("engine") or "ytdlp",
         "title": job["title"],
+        "author": job["uploader"],
+        "platform": platform_display_name(job["extractor"]),
+        "quality": (pub_opt or {}).get("label") or "",
+        "index": playlist_index,
+        "folder": job["folder"],
         "gallery_urls": list(sess.get("gallery_urls") or []),
     }
     job["payload"] = payload
@@ -2972,27 +3929,44 @@ def add_job(sid: str, option_id: str) -> dict:
     return public_job(job)
 
 
-def add_playlist_jobs(entries) -> dict:
-    """合集批量：逐个分P解析并按其推荐画质（通常是最高画质）加入下载队列。"""
+def add_playlist_jobs(entries, folder: str = "", skip_downloaded: bool = True, progress_cb=None,
+                      cancel_event=None) -> dict:
+    """合集批量：逐个分P解析并按其推荐画质（通常是最高画质）加入下载队列。
+
+    - folder：按合集/主页标题建子文件夹；
+    - skip_downloaded：默认跳过下载档案里已有的作品（单独点「查看」仍可强制下载）；
+    - progress_cb / cancel_event：用于异步进度与中途取消。
+    """
     if not isinstance(entries, list):
         raise UserError("缺少合集分P列表")
     cleaned = []
     seen = set()
-    for e in entries:
+    for idx, e in enumerate(entries):
         if not isinstance(e, dict):
             continue
         u = str(e.get("url") or "").strip()
         if not u or u in seen:
             continue
         seen.add(u)
-        cleaned.append({"url": u, "title": str(e.get("title") or u)})
+        cleaned.append({"url": u, "title": str(e.get("title") or u), "index": e.get("index") or (idx + 1)})
     if not cleaned:
         raise UserError("合集里没有可下载的分P")
     max_jobs = int(get_settings().get("playlist_jobs") or MAX_PLAYLIST_JOBS)
     truncated = len(cleaned) > max_jobs
     cleaned = cleaned[:max_jobs]
-    added, failed = [], []
-    for e in cleaned:
+    total = len(cleaned)
+    added, failed, skipped = [], [], []
+    cancelled = False
+    for pos, e in enumerate(cleaned):
+        if cancel_event and cancel_event.is_set():
+            cancelled = True
+            break
+        key = media_archive_key(e["url"])
+        if skip_downloaded and key and get_download_record(key=key):
+            skipped.append({"title": e["title"], "url": e["url"], "reason": "已下载"})
+            if progress_cb:
+                progress_cb(pos + 1, total, e["title"], "skipped")
+            continue
         try:
             res = parse_any(e["url"])
             if res.get("kind") == "playlist":
@@ -3001,11 +3975,16 @@ def add_playlist_jobs(entries) -> dict:
             rec = next((o for o in opts if o.get("recommended")), opts[0] if opts else None)
             if not rec:
                 raise UserError("没有可下载的视频画质")
-            job = add_job(res["sid"], rec["id"])
+            job = add_job(res["sid"], rec["id"], folder=folder, playlist_index=e.get("index"))
             added.append({"id": job.get("id"), "title": job.get("title"), "label": rec.get("label")})
+            outcome = "added"
         except Exception as exc:
             failed.append({"title": e["title"], "url": e["url"], "error": _batch_error_text(exc)})
-    return {"added": added, "failed": failed, "total": len(cleaned), "truncated": truncated}
+            outcome = "failed"
+        if progress_cb:
+            progress_cb(pos + 1, total, e["title"], outcome)
+    return {"added": added, "failed": failed, "skipped": skipped, "total": total, "truncated": truncated,
+            "cancelled": cancelled}
 
 
 def _pick_retry_option(data_opts: list, old_opt: dict):
@@ -3035,6 +4014,7 @@ def retry_job(job_id: str) -> dict:
             raise UserError("只有失败或已取消的任务可以重试")
         url = job.get("url") or ""
         old_opt = dict(job.get("option") or {})
+        old_payload = dict(job.get("payload") or {})
     if not url:
         raise UserError("任务缺少原始链接，请重新解析下载")
     res = parse_any(url)
@@ -3043,7 +4023,8 @@ def retry_job(job_id: str) -> dict:
     opt = _pick_retry_option(res.get("options") or [], old_opt)
     if not opt:
         raise UserError("没找到可重试的可下载选项")
-    new_job = add_job(res["sid"], opt["id"])
+    new_job = add_job(res["sid"], opt["id"], folder=old_payload.get("folder") or "",
+                      playlist_index=old_payload.get("index"))
     try:
         delete_job(job_id)
     except Exception:
@@ -3184,8 +4165,41 @@ class JobCancelled(Exception):
     pass
 
 
-def _move_temp_to_download(job_id: str, temp_dir: Path, download_dir: Path, title_hint: str = ""):
-    """把临时目录里的成品移动到下载目录。返回 (files, primary)。"""
+def _job_template_meta(payload: dict) -> dict:
+    payload = payload or {}
+    idx = payload.get("index")
+    idx_txt = ""
+    if idx is not None:
+        try:
+            idx_txt = f"{int(idx):02d}"
+        except Exception:
+            idx_txt = str(idx)
+    return {
+        "title": str(payload.get("title") or ""),
+        "author": str(payload.get("author") or ""),
+        "platform": str(payload.get("platform") or ""),
+        "quality": str(payload.get("quality") or ""),
+        "date": time.strftime("%Y%m%d"),
+        "index": idx_txt,
+    }
+
+
+def _record_download_from_job(job_id: str, payload: dict, primary: dict) -> None:
+    opt = (payload or {}).get("opt") or {}
+    if opt.get("kind") not in ("video", "audio", "gallery"):
+        return
+    key = (payload or {}).get("archive_key") or media_archive_key((payload or {}).get("url") or "")
+    if not key:
+        return
+    with _jobs_lock:
+        job = _get_job(job_id)
+        title = (job or {}).get("title") or (payload or {}).get("title") or ""
+    record_download(key, title, primary.get("path") or "", primary.get("size"),
+                    (payload or {}).get("url") or "")
+
+
+def _move_temp_to_download(job_id: str, temp_dir: Path, download_dir: Path, title_hint: str = "", payload: dict = None):
+    """把临时目录里的成品移动到下载目录；支持按合集/主页建子文件夹与文件名模板。返回 (files, primary)。"""
     files = []
     candidates = [
         p for p in temp_dir.rglob("*")
@@ -3193,11 +4207,27 @@ def _move_temp_to_download(job_id: str, temp_dir: Path, download_dir: Path, titl
     ]
     if not candidates:
         raise RuntimeError("下载完成但没有生成文件")
+    dest_dir = download_dir
+    folder = str((payload or {}).get("folder") or "").strip()
+    if folder and get_settings().get("organize_folders", True):
+        folder_name = safe_filename(folder, max_len=80).strip(" .")
+        if folder_name:
+            dest_dir = download_dir / folder_name
+            dest_dir.mkdir(parents=True, exist_ok=True)
+    tpl = str(get_settings().get("filename_template") or "").strip()
+    meta = _job_template_meta(payload or {}) if payload else {}
     # 最大的文件为主文件，其余（字幕/封面/弹幕）按名字排序
     candidates.sort(key=lambda p: p.stat().st_size, reverse=True)
     for idx, p in enumerate(candidates):
         name = safe_filename(p.name, max_len=140)
-        dest = unique_dest(download_dir, name)
+        if idx == 0 and tpl and payload:
+            stem = render_filename_template(tpl, meta, title_hint or p.stem)
+            if stem:
+                ext = p.suffix or ""
+                if ext and stem.lower().endswith(ext.lower()):
+                    stem = stem[:-len(ext)]
+                name = safe_filename(stem + ext, max_len=140)
+        dest = unique_dest(dest_dir, name)
         shutil.move(str(p), str(dest))
         size = dest.stat().st_size
         files.append({"name": dest.name, "path": str(dest), "size": size, "primary": idx == 0})
@@ -3336,6 +4366,8 @@ def run_direct_job(job_id: str, payload: dict, cancel_event: threading.Event):
         h = (host_of(url) or "").lower()
         if "hdslb.com" in h or "bilibili.com" in h:
             hdrs = {"User-Agent": DESKTOP_UA, "Referer": "https://www.bilibili.com/"}
+        elif "kuaishou" in h or "kwimgs" in h or "kwaicdn" in h or "yximgs" in h:
+            hdrs = {"User-Agent": MOBILE_UA, "Referer": "https://m.gifshow.com/"}
         else:
             hdrs = {"User-Agent": MOBILE_UA, "Referer": "https://www.douyin.com/"}
         _stream_to_file(url, dest, job_id, cancel_event, headers=hdrs, pct_from=0, pct_to=95)
@@ -3412,12 +4444,13 @@ def run_direct_job(job_id: str, payload: dict, cancel_event: threading.Event):
 
     if cancel_event.is_set():
         raise DownloadCancelled("用户取消")
-    files, primary = _move_temp_to_download(job_id, temp_dir, download_dir, title)
+    files, primary = _move_temp_to_download(job_id, temp_dir, download_dir, title, payload)
     update_job(
         job_id, force=True, status="done", progress=100, speed=None, eta=None,
         filename=primary["name"], filepath=primary["path"], size=primary["size"],
         files=files, finished_at=now_ts(), error=None,
     )
+    _record_download_from_job(job_id, payload, primary)
 
 
 def _extract_mp3(src: Path, dest: Path, job_id: str):
@@ -3524,12 +4557,13 @@ def run_ytdlp_job(job_id: str, payload: dict, cancel_event: threading.Event):
         raise RuntimeError(nice_error(exc))
     if cancel_event.is_set():
         raise DownloadCancelled("用户取消")
-    files, primary = _move_temp_to_download(job_id, temp_dir, download_dir, payload.get("title"))
+    files, primary = _move_temp_to_download(job_id, temp_dir, download_dir, payload.get("title"), payload)
     update_job(
         job_id, force=True, status="done", progress=100, speed=None, eta=None,
         filename=primary["name"], filepath=primary["path"], size=primary["size"],
         files=files, finished_at=now_ts(), error=None,
     )
+    _record_download_from_job(job_id, payload, primary)
 
 
 def run_danmaku_job(job_id: str, payload: dict, cancel_event: threading.Event):
@@ -3577,7 +4611,7 @@ def _worker(job_id: str):
     try:
         if cancel_event.is_set():
             raise DownloadCancelled("用户取消")
-        if kind == "cover" or engine == "douyin":
+        if kind == "cover" or engine in ("douyin", "direct"):
             run_direct_job(job_id, payload, cancel_event)
         elif kind == "danmaku":
             run_danmaku_job(job_id, payload, cancel_event)
@@ -3782,6 +4816,9 @@ class Handler(BaseHTTPRequestHandler):
                 body = idx.read_bytes()
                 self._send(200, body, "text/html; charset=utf-8")
                 return
+            if path == "/api/app-update/status":
+                self._json(200, {"ok": True, "task": _public_update_task()})
+                return
             if path in ("/logo.png", "/favicon.ico"):
                 logo = STATIC_DIR / "logo.png"
                 if logo.is_file():
@@ -3815,6 +4852,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/batch/status":
                 bid = (q.get("id") or [""])[0]
                 self._json(200, {"ok": True, **get_batch_state(bid)})
+                return
+            if path == "/api/homepage/status":
+                tid = (q.get("id") or [""])[0]
+                self._json(200, {"ok": True, "task": get_homepage_task(tid)})
+                return
+            if path == "/api/playlist-jobs/status":
+                tid = (q.get("id") or [""])[0]
+                self._json(200, {"ok": True, "task": get_playlist_task(tid)})
                 return
             m = re.match(r"^/api/thumb/([a-f0-9]{6,32})$", path)
             if m:
@@ -3933,6 +4978,36 @@ class Handler(BaseHTTPRequestHandler):
                 res = cancel_batch_parse(str(data.get("id") or ""))
                 self._json(200, {"ok": True, **res})
                 return
+            if path == "/api/homepage/start":
+                data = self._read_json()
+                raw = str(data.get("url") or "")
+                if not raw.strip():
+                    raise UserError("请先输入主页链接或分享文案")
+                task = start_homepage_parse(raw)
+                self._json(200, {"ok": True, "task": task})
+                return
+            if path == "/api/homepage/cancel":
+                data = self._read_json()
+                task = cancel_homepage_task(str(data.get("id") or ""))
+                self._json(200, {"ok": True, "task": task})
+                return
+            if path == "/api/playlist-jobs/start":
+                data = self._read_json()
+                entries = data.get("entries")
+                folder = str(data.get("folder") or "").strip()
+                skip = data.get("skip_downloaded", True)
+                task = start_playlist_jobs(entries, folder=folder, skip_downloaded=bool(skip))
+                self._json(200, {"ok": True, "task": task})
+                return
+            if path == "/api/playlist-jobs/cancel":
+                data = self._read_json()
+                task = cancel_playlist_task(str(data.get("id") or ""))
+                self._json(200, {"ok": True, "task": task})
+                return
+            if path == "/api/archive/clear":
+                self._read_json()
+                self._json(200, {"ok": True, "removed": clear_download_archive()})
+                return
             if path == "/api/bili/qr/start":
                 self._read_json()
                 self._json(200, {"ok": True, **bili_qr_start()})
@@ -3950,6 +5025,21 @@ class Handler(BaseHTTPRequestHandler):
                 self._read_json()
                 self._json(200, {"ok": True, **check_app_update()})
                 return
+            if path == "/api/app-update/download":
+                self._read_json()
+                self._json(200, {"ok": True, "task": start_app_update_download()})
+                return
+            if path == "/api/app-update/cancel":
+                self._read_json()
+                self._json(200, {"ok": True, "task": cancel_app_update_download()})
+                return
+            if path == "/api/app-update/apply":
+                self._read_json()
+                res = apply_app_update()
+                self._json(200, {"ok": True, **res})
+                if res.get("restarting"):
+                    threading.Thread(target=lambda: (time.sleep(1.4), os._exit(0)), daemon=True).start()
+                return
             if path == "/api/app-update/open":
                 self._read_json()
                 webbrowser.open(f"https://github.com/{APP_REPO}/releases/latest")
@@ -3962,7 +5052,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/playlist-jobs":
                 data = self._read_json()
-                res = add_playlist_jobs(data.get("entries"))
+                res = add_playlist_jobs(data.get("entries"), folder=str(data.get("folder") or ""),
+                                        skip_downloaded=data.get("skip_downloaded", True) is not False)
                 self._json(200, {"ok": True, **res})
                 return
             if path == "/api/jobs":
