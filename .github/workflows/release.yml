@@ -66,7 +66,7 @@ jobs:
           $ver = $env:APP_VERSION
           $asset = $env:RELEASE_ASSET
           $sum = $env:RELEASE_CHECKSUM
-          $notes = "Windows x64 免安装版（onedir）。解压后运行「闪下载.exe」；首次使用若提示缺少 WebView2，请安装系统 WebView2 运行时。`n`n本次更新（$ver）：`n- 2.2 全新浅色工作台界面：左侧导航、暖白卡片布局、设置四页标签、任务抽屉与日志弹窗重绘`n- 2.2.1 修复启动 / 设置界面频繁「未响应」：pywebview 注入 JS API 时不再递归扫描 Window/native 对象图`n- 启动底色改为浅色，避免打开瞬间黑闪`n- B 站扫码登录（解锁高码率 / 4K / 60 帧 / HDR）`n- 任务暂停 / 恢复，退出或重启后跨重启断点续传`n- 异步批量解析进度与取消、任务排序、全局限速、代理、剪贴板监听、完成通知、托盘、日志查看器、应用更新检查`n- 本地接口随机令牌 + Origin 同源校验`n- 发布链路测试门禁，版本号统一来自 version.py"
+          $notes = "Windows x64 免安装版，解压后运行「闪下载.exe」。`n`n本次更新（$ver）：`n- 新增主页批量：B 站 UP 主 / 合集、YouTube 频道 / 播放列表等一键入队`n- 小红书 / 抖音主页（实验性，需在设置中登录，最多 50 条）`n- 设置新增主页批量抓取上限；B 站风控与未登录给出中文提示"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag $asset $sum --title "闪下载 $ver" --notes $notes
