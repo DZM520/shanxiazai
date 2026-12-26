@@ -14,6 +14,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Mark workflow start
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          date -u > .github/sync-status.txt
+          git add .github/sync-status.txt
+          git commit -m "chore: sync workflow running"
+          git push
+
       - name: Download and unpack sync archive
         shell: bash
         run: |
@@ -30,13 +41,6 @@ jobs:
           [ "$ok" = "1" ]
           ls -l /tmp/sxd-v260-sync.zip
           unzip -o /tmp/sxd-v260-sync.zip -d .
-
-      - name: Commit and push
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -m "chore: update v2.6.0 files"
           git push
