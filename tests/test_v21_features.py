@@ -371,7 +371,7 @@ class AppUpdateAndDouyinTests(unittest.TestCase):
     def test_check_app_update_compares_version_and_finds_zip(self):
         payload = {
             "tag_name": "v9.9.9",
-            "html_url": "https://github.com/DZM520/shanxiazai/releases/tag/v9.9.9",
+            "html_url": "https://github.com/huuohuo/shanxiazai/releases/tag/v9.9.9",
             "published_at": "2026-12-31T00:00:00Z",
             "body": "notes",
             "assets": [

@@ -3,11 +3,11 @@
   <h1>闪下载 · Windows 本地视频解析下载器</h1>
   <p>粘贴链接，原画保存。抖音 / B 站 / 全网 1000+ 站点，解析与下载全部留在这台电脑。</p>
   <p>
-    <a href="https://github.com/DZM520/shanxiazai/releases/latest"><img alt="下载安装" src="https://img.shields.io/badge/下载安装-GitHub%20Release-d94b3d?style=flat-square"></a>
-    <a href="https://github.com/DZM520/shanxiazai/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/DZM520/shanxiazai?style=flat-square&label=最新版本"></a>
+    <a href="https://github.com/huuohuo/shanxiazai/releases/latest"><img alt="下载安装" src="https://img.shields.io/badge/下载安装-GitHub%20Release-d94b3d?style=flat-square"></a>
+    <a href="https://github.com/huuohuo/shanxiazai/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/huuohuo/shanxiazai?style=flat-square&label=最新版本"></a>
     <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%2F%2011%2064位-0078d4?style=flat-square">
     <img alt="本地运行" src="https://img.shields.io/badge/本地运行-127.0.0.1-e99043?style=flat-square">
-    <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/DZM520/shanxiazai?style=flat-square&label=License"></a>
+    <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/huuohuo/shanxiazai?style=flat-square&label=License"></a>
   </p>
 </div>
 
@@ -25,10 +25,10 @@
 
 | 端 | 安装包 | 适用 | 说明 |
 | --- | --- | --- | --- |
-| Windows | [ShanXiaZai-2.4.0-win-x64.zip](https://github.com/DZM520/shanxiazai/releases/download/v2.4.0/ShanXiaZai-2.4.0-win-x64.zip) | Windows 10 / 11 64 位 | 免安装 onedir 压缩包，解压到任意目录后运行 `闪下载.exe`；自带运行环境，保存目录可在应用内自选 |
+| Windows | [ShanXiaZai-2.4.0-win-x64.zip](https://github.com/huuohuo/shanxiazai/releases/download/v2.4.0/ShanXiaZai-2.4.0-win-x64.zip) | Windows 10 / 11 64 位 | 免安装 onedir 压缩包，解压到任意目录后运行 `闪下载.exe`；自带运行环境，保存目录可在应用内自选 |
 
-- **校验文件**：<https://github.com/DZM520/shanxiazai/releases/download/v2.4.0/ShanXiaZai-2.4.0-win-x64.zip.sha256.txt>
-- **全部版本**：<https://github.com/DZM520/shanxiazai/releases>
+- **校验文件**：<https://github.com/huuohuo/shanxiazai/releases/download/v2.4.0/ShanXiaZai-2.4.0-win-x64.zip.sha256.txt>
+- **全部版本**：<https://github.com/huuohuo/shanxiazai/releases>
 - 压缩包未签名：Windows 若提示「已保护你的电脑」，点「更多信息」→「仍要运行」即可。
 - 解压路径不绑定安装位置；覆盖升级时保留 `%LOCALAPPDATA%\ShanXiaZai\data` 里的设置、任务与 B 站登录态。
 - 系统需要 Windows 10 / 11、WebView2 Runtime 与 Edge（Windows 11 自带；Windows 10 通常已随系统或 Edge 安装）。源码运行另需 Python 3.11+（开发使用 3.13）。

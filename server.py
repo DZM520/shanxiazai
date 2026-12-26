@@ -1134,8 +1134,11 @@ def start_app_update_download() -> dict:
     asset = info.get("asset") or {}
     download_url = str(asset.get("download_url") or "")
     expected = str(asset.get("sha256") or "").lower()
-    prefix = f"https://github.com/{APP_REPO}/releases/download/"
-    if not download_url.startswith(prefix):
+    prefixes = (
+        f"https://github.com/{APP_REPO}/releases/download/",
+        "https://github.com/DZM520/shanxiazai/releases/download/",  # 旧用户名的 GitHub 跳转兼容
+    )
+    if not any(download_url.startswith(p) for p in prefixes):
         raise UserError("安装包地址异常，请前往 GitHub 下载")
     if not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise UserError("发行包缺少 SHA256 校验值，请前往 GitHub 下载")

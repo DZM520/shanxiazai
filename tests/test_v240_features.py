@@ -301,7 +301,7 @@ class AppUpdateTests(unittest.TestCase):
             "has_update": True, "latest": "9.9.9",
             "asset": {
                 "name": "ShanXiaZai-9.9.9-win-x64.zip", "size": len(payload),
-                "download_url": "https://github.com/DZM520/shanxiazai/releases/download/v9.9.9/ShanXiaZai-9.9.9-win-x64.zip",
+                "download_url": "https://github.com/huuohuo/shanxiazai/releases/download/v9.9.9/ShanXiaZai-9.9.9-win-x64.zip",
                 "sha256": sha if sha is not None else hashlib.sha256(payload).hexdigest(),
             },
         }
