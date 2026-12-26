@@ -14,22 +14,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download and unpack sync archive
+      - name: Download, unpack and report
         shell: bash
         run: |
-          set -euo pipefail
-          curl -fL --retry 3 --retry-delay 3 --connect-timeout 15 --max-time 120 \
-            -A "Mozilla/5.0" -o /tmp/sxd-v260-sync.zip "https://litter.catbox.moe/gxyxea.zip"
-          ls -l /tmp/sxd-v260-sync.zip
-          unzip -t /tmp/sxd-v260-sync.zip >/dev/null
-          unzip -o /tmp/sxd-v260-sync.zip -d .
-
-      - name: Commit and push
-        shell: bash
-        run: |
-          set -euo pipefail
+          set -uo pipefail
+          LOG=/tmp/sxd-sync.log
+          : > "$LOG"
+          echo "date=$(date -u)" >> "$LOG"
+          rc=1
+          for u in "https://litter.catbox.moe/gxyxea.zip" "https://aka.doubaocdn.com/s/LRI2GVOeI8"; do
+            echo "try $u" >> "$LOG"
+            curl -fLsS --retry 1 --connect-timeout 15 --max-time 45 -A "Mozilla/5.0" -o /tmp/sxd-v260-sync.zip "$u" >> "$LOG" 2>&1
+            rc=$?
+            echo "curl rc=$rc" >> "$LOG"
+            if [ "$rc" -eq 0 ] && unzip -t /tmp/sxd-v260-sync.zip >> "$LOG" 2>&1; then
+              rc=0
+              break
+            fi
+            rc=1
+          done
+          ls -l /tmp/sxd-v260-sync.zip >> "$LOG" 2>&1 || true
+          if [ "$rc" -eq 0 ]; then
+            unzip -o /tmp/sxd-v260-sync.zip -d . >> "$LOG" 2>&1
+            echo "unzip rc=$?" >> "$LOG"
+          fi
+          cp "$LOG" .github/sync-debug.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "chore: update v2.6.0 files"
-          git push
+          git commit -m "chore: record v2.6.0 sync result" || true
+          git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
