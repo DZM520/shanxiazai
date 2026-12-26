@@ -605,7 +605,7 @@ footer b{color:#777168; font-weight:600}
       </span>
       <span class="brand-text">
         <strong>闪下载</strong>
-        <span class="ver" id="appVer">v2.2</span>
+        <span class="ver" id="appVer">v2.3</span>
       </span>
     </div>
     <div class="side-label">工作台</div>
@@ -645,13 +645,13 @@ footer b{color:#777168; font-weight:600}
       <section class="hero">
         <div class="eyebrow"><span class="dot"></span>本地运行 · 无需登录 · 保留原始画质</div>
         <h1>粘贴链接，<span class="grad">原画保存</span></h1>
-        <p class="sub">支持 B 站、抖音与全网 1000+ 站点。挑选清晰度后一键保存，文件只留在这台电脑。</p>
+        <p class="sub">支持 B 站、抖音与全网 1000+ 站点。挑选清晰度后一键保存，也能粘贴 UP 主 / 频道 / 小红书 / 抖音主页批量抓取作品。</p>
         <div class="search-box" id="searchBox">
           <div class="search-main">
             <span class="search-ic" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.07 0l2.5-2.5a5 5 0 0 0-7.07-7.07L11 5"/><path d="M14 11a5 5 0 0 0-7.07 0l-2.5 2.5a5 5 0 0 0 7.07 7.07L13 19"/></svg>
             </span>
-            <textarea id="urlInput" rows="1" autocomplete="off" spellcheck="false" placeholder="粘贴视频链接或 App 分享文案，每行一条可批量解析" aria-label="视频链接或分享文案"></textarea>
+            <textarea id="urlInput" rows="1" autocomplete="off" spellcheck="false" placeholder="粘贴视频 / 主页 / 合集链接或分享文案，每行一条可批量解析" aria-label="视频链接或分享文案"></textarea>
             <button id="btnClear" class="icon-clear hidden" type="button" title="清空" aria-label="清空">×</button>
           </div>
           <div class="search-foot">
@@ -659,7 +659,8 @@ footer b{color:#777168; font-weight:600}
               <span class="chip">B 站 / 抖音 / 1000+ 站点</span>
               <span class="chip">4K · 60帧 · 高码率</span>
               <span class="chip">无水印原画</span>
-              <span class="chip">批量 · 暂停续传</span>
+              <span class="chip">批量 · 主页抓取</span>
+              <span class="chip">暂停续传</span>
             </div>
             <div class="search-actions">
               <button id="btnPaste" class="mini-btn" type="button" title="从剪贴板粘贴">粘贴</button>
@@ -821,6 +822,10 @@ footer b{color:#777168; font-weight:600}
           <p>默认在系统「下载」目录，也可以在结果卡片底部看到当前保存目录并点击「更改」。每个下载任务完成后，可在任务中心点「打开所在文件夹」直接定位。</p>
         </details>
         <details>
+          <summary>可以按作者主页批量下载作品吗？</summary>
+          <p>可以。直接粘贴主页 / 频道 / 合集链接：B 站 UP 主（<code>space.bilibili.com/…</code>）、合集 / 收藏夹、YouTube 频道与播放列表，以及 yt-dlp 原生支持列表的站点，解析后点「全部加入队列（推荐画质）」即可批量下载；B 站被风控时先在「设置 → 账号」扫码登录。小红书 / 抖音主页属于实验性功能：先在「设置 → 账号 → 主页批量抓取登录」点「打开小红书浏览器 / 打开抖音浏览器」登录一次，再回来粘贴主页链接，最多抓取前 50 个作品，遇到验证码或平台改版可能失败。快手主页暂不支持。</p>
+        </details>
+        <details>
           <summary>支持哪些网站？</summary>
           <p>底层使用 yt-dlp，支持 B 站、YouTube 等 1000+ 站点；抖音做了专门的免登录分享页解析。站内支持 <code>/video/</code>、短链 <code>v.douyin.com</code>、带分享文案的整段文字，B 站支持 BV / av / b23.tv 短链和自动识别多 P 合集。</p>
         </details>
@@ -832,7 +837,7 @@ footer b{color:#777168; font-weight:600}
     </main>
 
     <footer>
-      <b id="footerVer">闪下载 2.2.1</b> · 本地桌面应用 · 仅监听 127.0.0.1 · 请仅用于个人学习与内容备份
+      <b id="footerVer">闪下载 2.3.0</b> · 本地桌面应用 · 仅监听 127.0.0.1 · 请仅用于个人学习与内容备份
     </footer>
   </div>
 </div>
@@ -937,6 +942,14 @@ footer b{color:#777168; font-weight:600}
             <input id="setCookies" class="text-input" type="text" placeholder="例如 C:\Users\你\Desktop\cookies.txt" spellcheck="false">
             <div class="desc">优先于扫码登录：用于其它需要登录的站点，或手动导入 Netscape 格式 cookies.txt；留空则使用上方 B 站扫码登录。</div>
           </div>
+          <div class="field">
+            <label>主页批量抓取登录（实验性）</label>
+            <div class="out-row" style="margin-top:0">
+              <button id="btnHomeLoginXhs" class="btn-secondary" type="button">打开小红书浏览器</button>
+              <button id="btnHomeLoginDy" class="btn-secondary" type="button">打开抖音浏览器</button>
+            </div>
+            <div class="desc">小红书 / 抖音主页批量需要先在独立浏览器配置里登录一次：点按钮打开浏览器完成登录后关闭窗口，Cookie 只保存在本机应用数据目录；抓取受平台风控影响，单次最多 50 个作品。</div>
+          </div>
         </div>
 
         <div class="settings-pane" data-settings-pane="download">
@@ -956,6 +969,10 @@ footer b{color:#777168; font-weight:600}
               <div>
                 <div class="desc" style="margin:0 0 5px">合集一次入队上限（1–100）</div>
                 <input id="setPlaylistJobs" class="text-input" type="number" min="1" max="100" step="1">
+              </div>
+              <div>
+                <div class="desc" style="margin:0 0 5px">主页批量抓取上限（1–100）</div>
+                <input id="setHomepageItems" class="text-input" type="number" min="1" max="100" step="1">
               </div>
               <div>
                 <div class="desc" style="margin:0 0 5px">全局限速 KB/s（0 = 不限速）</div>
@@ -1524,6 +1541,7 @@ footer b{color:#777168; font-weight:600}
     var e = String(ext).toLowerCase();
     if (e.indexOf('bili') >= 0) return '哔哩哔哩';
     if (e.indexOf('douyin') >= 0) return '抖音';
+    if (e.indexOf('xiaohongshu') >= 0 || e.indexOf('红书') >= 0) return '小红书';
     if (e.indexOf('youtube') >= 0) return 'YouTube';
     return ext;
   }
@@ -1688,21 +1706,32 @@ footer b{color:#777168; font-weight:600}
   function renderPlaylist(res){
     var card = $('#playlistCard');
     card.classList.remove('hidden');
-    $('#plPlatform').textContent = platformName(res.info && res.info.extractor);
+    var hp = res.homepage || null;
+    var isHome = !!(hp && hp.platform);
+    $('#plPlatform').textContent = (hp && hp.label) || platformName(res.info && res.info.extractor) || '合集';
     $('#plTitle').textContent = (res.info && res.info.title) || '合集';
     var entries = (res.playlist && res.playlist.entries) || [];
-    $('#plSub').textContent = '共 ' + entries.length + ' 个分 P，点单个可查看清晰度，或一键全部按推荐画质加入队列';
+    if (isHome) {
+      var bits = ['共 ' + entries.length + ' 个作品'];
+      bits.push(hp.experimental ? '登录后浏览器抓取 · 实验性' : '主页 / 列表批量');
+      if (hp.limit) bits.push('上限 ' + hp.limit + ' 条');
+      var hpNotice = hp.notice ? String(hp.notice).replace(/[。；;.\s]+$/, '') : '';
+      $('#plSub').textContent = bits.join(' · ') + (hpNotice ? ('。' + hpNotice) : '') + '；点单个查看清晰度，或一键全部按推荐画质加入队列';
+    } else {
+      $('#plSub').textContent = '共 ' + entries.length + ' 个分 P，点单个可查看清晰度，或一键全部按推荐画质加入队列';
+    }
     var plStatus = $('#plBatchStatus');
     plStatus.classList.add('hidden');
     plStatus.textContent = '';
     var plBtn = $('#btnPlDownloadAll');
     plBtn.disabled = !entries.length;
     plBtn.textContent = '全部加入队列（推荐画质）';
+    var idxPrefix = isHome ? '#' : 'P';
     $('#plList').innerHTML = entries.map(function(e, idx){
       var dur = e.duration ? fmtDuration(e.duration) : '';
       var text = String(e.title || '').replace(/^P\d+\s*[·\-:：]\s*/i, '');
       return '<button type="button" class="pl-item" data-pl="' + idx + '">' +
-        '<span class="pl-index">P' + esc(e.index) + '</span>' +
+        '<span class="pl-index">' + idxPrefix + esc(e.index) + '</span>' +
         '<span class="pl-title" title="' + esc(text) + '">' + esc(text) + '</span>' +
         (dur ? '<span class="pl-dur">' + esc(dur) + '</span>' : '') +
         '<svg class="pl-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>' +
@@ -2084,6 +2113,7 @@ footer b{color:#777168; font-weight:600}
     $('#setBatchLinks').value = String(s.batch_links || 10);
     $('#setBatchItems').value = String(s.batch_items || 24);
     $('#setPlaylistJobs').value = String(s.playlist_jobs || 30);
+    $('#setHomepageItems').value = String(s.homepage_items || 30);
     $('#setSpeedLimit').value = String(s.speed_limit_kb || 0);
     $('#setProxy').value = s.proxy || '';
     $('#setNotifyDone').checked = s.notify_on_done !== false;
@@ -2110,6 +2140,13 @@ footer b{color:#777168; font-weight:600}
     $('#btnUpdateYtdlp').textContent = '检查更新';
     $('#settingsModal').classList.remove('hidden');
     setTimeout(function(){ $('#setDownloadDir').focus(); }, 30);
+  }
+  function openHomepageLogin(platform, label){
+    q('/api/homepage/login', { method: 'POST', body: { platform: platform } }).then(function(){
+      toast('已打开' + label + '浏览器，请完成登录后关闭窗口再重试解析', 'ok');
+    }).catch(function(err){
+      toast(err.message || ('打开' + label + '浏览器失败'), 'err');
+    });
   }
   function updateYtdlp(){
     var btn = $('#btnUpdateYtdlp');
@@ -2151,6 +2188,7 @@ footer b{color:#777168; font-weight:600}
       batch_links: parseInt($('#setBatchLinks').value, 10),
       batch_items: parseInt($('#setBatchItems').value, 10),
       playlist_jobs: parseInt($('#setPlaylistJobs').value, 10),
+      homepage_items: parseInt($('#setHomepageItems').value, 10),
       speed_limit_kb: parseInt($('#setSpeedLimit').value, 10) || 0,
       proxy: $('#setProxy').value.trim(),
       notify_on_done: $('#setNotifyDone').checked,
@@ -2348,13 +2386,15 @@ footer b{color:#777168; font-weight:600}
       btn.textContent = '解析并加入中…';
       var st = $('#plBatchStatus');
       st.classList.remove('hidden');
-      st.textContent = '正在逐个解析 ' + entries.length + ' 个分 P，并按推荐画质加入队列，请稍候…';
+      var isHome = !!(state.playlist && state.playlist.homepage);
+      var unit = isHome ? ' 个作品' : ' 个分 P';
+      st.textContent = '正在逐个解析 ' + entries.length + unit + '，并按推荐画质加入队列，请稍候…';
       q('/api/playlist-jobs', { method: 'POST', body: { entries: entries } }).then(function(data){
         var n = (data.added || []).length;
         var f = (data.failed || []).length;
         var firstErr = f && data.failed[0] ? data.failed[0].error : '';
         st.textContent = '已加入 ' + n + ' 个任务' + (f ? ('，' + f + ' 个失败' + (firstErr ? ('：' + firstErr) : '')) : '') +
-          (data.truncated ? '（一次最多加入 ' + data.total + ' 个分 P）' : '');
+          (data.truncated ? '（一次最多加入 ' + data.total + unit + '）' : '');
         if (n) {
           toast('已加入 ' + n + ' 个下载任务' + (f ? ('，' + f + ' 个失败') : ''), f ? 'err' : 'ok');
           refreshJobs();
@@ -2450,6 +2490,8 @@ footer b{color:#777168; font-weight:600}
     $('#btnSaveSettings').addEventListener('click', saveSettings);
     $('#btnUpdateYtdlp').addEventListener('click', updateYtdlp);
     $('#btnBiliLogin').addEventListener('click', startBiliLogin);
+    $('#btnHomeLoginXhs').addEventListener('click', function(){ openHomepageLogin('xiaohongshu', '小红书'); });
+    $('#btnHomeLoginDy').addEventListener('click', function(){ openHomepageLogin('douyin', '抖音'); });
     $('#btnBiliQrRefresh').addEventListener('click', startBiliLogin);
     $('#btnBiliLogout').addEventListener('click', biliLogout);
     $('#btnAppUpdate').addEventListener('click', checkAppUpdate);

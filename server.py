@@ -39,6 +39,7 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import homepages
 from version import APP_NAME, APP_REPO, VERSION
 
 APP_DIR = Path(__file__).resolve().parent
@@ -316,6 +317,7 @@ _settings = {
     "batch_links": 10,
     "batch_items": 24,
     "playlist_jobs": 30,
+    "homepage_items": 30,
     "speed_limit_kb": 0,
     "proxy": "",
     "notify_on_done": True,
@@ -354,7 +356,12 @@ def load_settings() -> None:
                     cf = raw.get("cookies_file")
                     if isinstance(cf, str):
                         _settings["cookies_file"] = cf.strip()
-                    for key, lo, hi in (("batch_links", 1, 50), ("batch_items", 1, 100), ("playlist_jobs", 1, 100)):
+                    for key, lo, hi in (
+                        ("batch_links", 1, 50),
+                        ("batch_items", 1, 100),
+                        ("playlist_jobs", 1, 100),
+                        ("homepage_items", 1, 100),
+                    ):
                         v = raw.get(key)
                         if isinstance(v, int) and lo <= v <= hi:
                             _settings[key] = v
@@ -408,6 +415,7 @@ def public_settings() -> dict:
         "batch_links": s["batch_links"],
         "batch_items": s["batch_items"],
         "playlist_jobs": s["playlist_jobs"],
+        "homepage_items": s["homepage_items"],
         "speed_limit_kb": s["speed_limit_kb"],
         "proxy": s["proxy"],
         "notify_on_done": s["notify_on_done"],
@@ -461,6 +469,7 @@ def update_settings(payload: dict) -> dict:
             ("batch_links", "单次批量链接数", 1, 50),
             ("batch_items", "单次批量结果数", 1, 100),
             ("playlist_jobs", "单次合集入队数", 1, 100),
+            ("homepage_items", "主页批量抓取上限", 1, 100),
         ):
             if key in payload:
                 try:
@@ -1057,6 +1066,12 @@ except Exception:  # pragma: no cover
 _EDGE_DETAIL_CACHE: dict = {}
 _EDGE_DETAIL_LOCK = threading.Lock()
 _DOUYIN_EDGE_SLOT = threading.Lock()
+_HOMEPAGE_EDGE_SLOT = threading.Lock()
+_HOMEPAGE_LOGIN_URLS = {
+    "xiaohongshu": "https://www.xiaohongshu.com/explore",
+    "douyin": "https://www.douyin.com/",
+}
+_HOMEPAGE_NAMES = {"xiaohongshu": "小红书", "douyin": "抖音"}
 
 
 class _CDPClient:
@@ -1134,6 +1149,263 @@ def _pick_local_port() -> int:
         return int(s.getsockname()[1])
     finally:
         s.close()
+
+
+def _homepage_profile_dir(platform: str) -> Path:
+    d = DATA_DIR / "browser_profile" / "homepage" / platform
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def open_homepage_login(platform: str) -> dict:
+    """打开带独立配置的可见 Edge，供用户登录小红书 / 抖音后抓取主页（实验性）。"""
+    platform = str(platform or "").strip().lower()
+    login_url = _HOMEPAGE_LOGIN_URLS.get(platform)
+    if not login_url:
+        raise UserError("这个平台暂不支持主页抓取登录")
+    edge = _find_edge_exe()
+    if not edge:
+        raise UserError("未找到 Microsoft Edge，无法打开主页抓取登录浏览器")
+    profile_dir = _homepage_profile_dir(platform)
+    args = [
+        edge, f"--user-data-dir={profile_dir}", "--no-first-run", "--disable-extensions",
+        "--mute-audio", "--window-size=1366,900", "--new-window", login_url,
+    ]
+    try:
+        subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as exc:
+        raise UserError(f"打开浏览器失败：{str(exc)[:100]}")
+    return {"started": True, "platform": platform}
+
+
+def _homepage_browser_error(platform: str, reason: str) -> str:
+    name = _HOMEPAGE_NAMES.get(platform, platform)
+    if reason == "login":
+        return (
+            f"{name}主页需要登录：请到「设置 → 账号 → 主页批量抓取登录」点「打开{name}浏览器」，"
+            "登录后关闭该浏览器窗口，再回来重试解析。"
+        )
+    if reason == "captcha":
+        return (
+            f"{name}主页触发了验证 / 风控：请稍后重试，或在「设置 → 账号 → 主页批量抓取登录」"
+            f"打开{name}浏览器完成验证后再试。"
+        )
+    if reason == "empty":
+        return (
+            f"没从{name}主页抓到作品：可能主页未公开、需要登录，或页面结构已变化"
+            "（主页抓取为实验性功能）。"
+        )
+    return f"{name}主页抓取失败：{reason}"
+
+
+def _homepage_eval(cdp, expr: str, timeout: float = 5.0):
+    res = cdp.call("Runtime.evaluate", {
+        "expression": expr, "returnByValue": True, "awaitPromise": True,
+    }, timeout=timeout)
+    return (res.get("result") or {}).get("value")
+
+
+_HOMEPAGE_COLLECT_JS = r"""
+(() => {
+  const out = [];
+  const seen = {};
+  document.querySelectorAll('a[href]').forEach(a => {
+    const href = a.href || a.getAttribute('href') || '';
+    if (!href || seen[href]) return;
+    seen[href] = 1;
+    let title = (a.getAttribute('title') || a.getAttribute('aria-label') || '').trim();
+    if (!title) {
+      const img = a.querySelector('img[alt]');
+      if (img && img.alt) title = img.alt;
+    }
+    if (!title) {
+      const card = a.closest('section, li, article, div');
+      if (card) {
+        const t = card.querySelector('[class*="title"], [class*="desc"], [class*="name"], h2, h3');
+        if (t) title = (t.innerText || t.textContent || '').trim();
+      }
+    }
+    if (!title) title = (a.innerText || a.textContent || '').trim();
+    title = String(title || '').replace(/\s+/g, ' ').slice(0, 160);
+    out.push({href: href, title: title});
+  });
+  return {
+    url: location.href,
+    title: document.title || '',
+    body: (document.body ? document.body.innerText : '').slice(0, 5000),
+    anchors: out.slice(0, 3000),
+    height: document.documentElement ? document.documentElement.scrollHeight : 0
+  };
+})()
+"""
+
+
+def _browser_has_login_wall(body: str) -> bool:
+    low = (body or "").lower()
+    markers = (
+        "登录后查看", "请先登录", "扫码登录", "登录后即可", "立即登录", "验证码", "安全验证",
+        "captcha", "verify", "login to view", "sign in to view",
+    )
+    return any(m in low for m in markers)
+
+
+def parse_profile_with_browser(url: str, info: dict, limit: int) -> dict:
+    """实验性主页抓取：无头 Edge 打开主页 → 滚动 → 从 DOM 锚点收集作品链接。"""
+    platform = info.get("platform") or ""
+    name = _HOMEPAGE_NAMES.get(platform, platform)
+    if platform not in _HOMEPAGE_NAMES:
+        raise UserError("这个平台暂不支持浏览器主页抓取")
+    if os.name != "nt" or not _HAS_WEBSOCKET:
+        raise UserError("主页抓取需要 Windows 与 websocket-client 组件")
+    edge = _find_edge_exe()
+    if not edge:
+        raise UserError("未找到 Microsoft Edge，无法抓取主页")
+    limit = max(1, min(50, int(limit or 30)))
+    if not _HOMEPAGE_EDGE_SLOT.acquire(timeout=6.0):
+        raise UserError("主页抓取浏览器正忙，请稍后再试")
+    proc = None
+    ws = None
+    try:
+        port = _pick_local_port()
+        profile_dir = _homepage_profile_dir(platform)
+        args = [
+            edge, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
+            "--mute-audio", "--disable-blink-features=AutomationControlled", "--log-level=3",
+            "--lang=zh-CN", "--remote-allow-origins=*", f"--remote-debugging-port={port}",
+            f"--user-data-dir={profile_dir}", "--window-size=1366,1000", "about:blank",
+        ]
+        flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        ws_url = None
+        deadline = time.time() + 7.0
+        while time.time() < deadline and ws_url is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=0.8) as r:
+                    targets = json.loads(r.read().decode("utf-8", "replace"))
+                for t in targets:
+                    if isinstance(t, dict) and t.get("type") == "page" and t.get("webSocketDebuggerUrl"):
+                        ws_url = t["webSocketDebuggerUrl"]
+                        break
+            except Exception:
+                time.sleep(0.12)
+        if not ws_url:
+            raise UserError(
+                f"无头 Edge 调试端口未就绪：请先关闭之前打开的{name}登录浏览器窗口后重试，"
+                "或检查安全软件是否拦截了 Edge 调试端口"
+            )
+        ws = websocket.create_connection(ws_url, timeout=2.5, suppress_origin=True)
+        cdp = _CDPClient(ws)
+        cdp.call("Page.enable", timeout=3)
+        cdp.call("Runtime.enable", timeout=3)
+        cdp.call("Page.navigate", {"url": url}, timeout=5)
+        # 等页面基本加载完成
+        end = time.time() + 12.0
+        while time.time() < end:
+            try:
+                if _homepage_eval(cdp, "document.readyState", timeout=2.0) == "complete":
+                    break
+            except Exception:
+                pass
+            time.sleep(0.25)
+        time.sleep(1.2)
+
+        anchors: dict = {}
+        last_snapshot = None
+        last_height = -1
+        same_rounds = 0
+        page_title = ""
+        body_text = ""
+        for _round in range(10):
+            try:
+                snap = _homepage_eval(cdp, _HOMEPAGE_COLLECT_JS, timeout=5.0) or {}
+            except Exception:
+                break
+            if not isinstance(snap, dict):
+                break
+            page_title = str(snap.get("title") or page_title)
+            body_text = str(snap.get("body") or body_text)
+            for a in snap.get("anchors") or []:
+                if isinstance(a, dict) and a.get("href"):
+                    anchors.setdefault(a["href"], a)
+            entries = homepages.extract_profile_entries(platform, list(anchors.values()), limit, body_text)
+            if len(entries) >= limit:
+                break
+            height = snap.get("height") or 0
+            snapshot = (len(anchors), height)
+            if snapshot == last_snapshot:
+                same_rounds += 1
+                if same_rounds >= 2:
+                    break
+            else:
+                same_rounds = 0
+            last_snapshot = snapshot
+            last_height = height
+            try:
+                _homepage_eval(cdp, "window.scrollTo(0, document.documentElement.scrollHeight); true", timeout=3.0)
+            except Exception:
+                break
+            # 页面异步加载作品卡片，给接口返回留时间
+            time.sleep(1.1)
+
+        entries = homepages.extract_profile_entries(platform, list(anchors.values()), limit, body_text)
+        if not entries:
+            reason = "captcha" if any(k in (body_text or "").lower() for k in ("验证码", "安全验证", "captcha", "verify", "滑块")) else None
+            if reason is None and _browser_has_login_wall(body_text):
+                reason = "login"
+            raise UserError(_homepage_browser_error(platform, reason or "empty"))
+        title = re.sub(r"\s*[-_—|]\s*(小红书|抖音|抖音-记录美好生活|小红书 - 你的生活指南)\s*$", "", page_title or "").strip()
+        if not title or len(title) > 80:
+            title = f"{name}主页"
+        notice = (
+            f"实验性功能：通过登录后的无头浏览器抓取，最多抓取前 {limit} 个作品；"
+            "遇到验证码或平台改版可能失败。"
+        )
+        result = homepages.make_playlist_result(
+            platform=platform,
+            label=info.get("label") or f"{name}主页",
+            title=title,
+            entries=entries,
+            source_url=url,
+            limit=limit,
+            experimental=True,
+            notice=notice,
+        )
+        result["info"]["uploader"] = title
+        return result
+    except UserError:
+        raise
+    except Exception as exc:
+        _edge_log(f"主页抓取异常({platform}): {exc!r}")
+        raise UserError(f"{name}主页抓取异常：{str(exc)[:120]}")
+    finally:
+        try:
+            if ws is not None:
+                ws.close()
+        except Exception:
+            pass
+        if proc is not None:
+            try:
+                if os.name == "nt":
+                    subprocess.run(
+                        ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        timeout=4, creationflags=0x08000000,
+                    )
+                    try:
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
+                else:
+                    proc.terminate()
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        try:
+            _HOMEPAGE_EDGE_SLOT.release()
+        except Exception:
+            pass
 
 
 _DOUYIN_EDGE_LAST_ERROR = ""
@@ -1311,6 +1583,10 @@ def fetch_douyin_detail_browser(aweme_id: str, timeout: float = 8.0, force_refre
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                         timeout=4, creationflags=0x08000000,
                     )
+                    try:
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
                 else:
                     proc.terminate()
             except Exception:
@@ -2169,12 +2445,130 @@ def parse_ytdlp(url: str, bm: dict = None) -> dict:
     return build_ytdlp_result(info, url, bm)
 
 
+def _homepage_limit() -> int:
+    try:
+        v = int(get_settings().get("homepage_items") or 30)
+    except Exception:
+        v = 30
+    return max(1, min(100, v))
+
+
+def _homepage_ytdlp_error(exc, hp: dict) -> str:
+    msg = str(exc or "")
+    low = msg.lower()
+    platform = (hp or {}).get("platform") or ""
+    if platform == "bilibili" and any(k in low for k in ("352", "401", "412", "rejected", "blocked", "risk")):
+        return "B 站主页被风控拦截：请先在「设置 → 账号」扫码登录 B 站后再试，或稍后重试"
+    if "sign in" in low or "login" in low or "cookies" in low or "logged-in" in low:
+        return "该主页需要登录后查看：可在「设置 → 账号」填写 cookies.txt 后重试"
+    if "unsupported url" in low:
+        return "暂不支持这个主页批量解析：支持 B 站 UP 主/合集、小红书/抖音主页，以及 yt-dlp 原生频道/播放列表"
+    if "blocked" in low or "412" in low or "风控" in low:
+        return "目标站点拒绝访问（可能触发风控），请稍后重试或登录后再试"
+    return nice_error(exc)
+
+
+def _parse_homepage_ytdlp(url: str, hp: dict, limit: int) -> dict:
+    if yt_dlp is None:
+        raise UserError("缺少 yt-dlp 依赖，请重新安装依赖")
+    opts = _base_ytdlp_opts()
+    opts["noplaylist"] = False
+    opts["playlistend"] = limit
+    opts["extract_flat"] = "in_playlist"
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            raw = ydl.extract_info(url, download=False)
+    except DownloadError as exc:
+        raise UserError(_homepage_ytdlp_error(exc, hp))
+    except UserError:
+        raise
+    except Exception as exc:
+        raise UserError(_homepage_ytdlp_error(exc, hp))
+    if not raw or raw.get("_type") != "playlist":
+        raise UserError("没解析到可批量下载的作品列表，请确认粘贴的是主页、频道或列表链接")
+    entries = []
+    for e in (raw.get("entries") or []):
+        if not isinstance(e, dict):
+            continue
+        if len(entries) >= limit:
+            break
+        if e.get("_type") == "playlist":
+            continue
+        entry_url = str(e.get("webpage_url") or e.get("url") or "").strip()
+        if not entry_url.startswith("http"):
+            continue
+        if homepages.detect_homepage(entry_url):
+            # 嵌套合集 / 列表不当作单个作品，避免重复展开
+            continue
+        title = str(e.get("title") or "").strip()
+        if not title:
+            eid = str(e.get("id") or "").strip()
+            if not eid:
+                m = re.search(r"/(BV[0-9A-Za-z]{4,}|av\d+)", entry_url)
+                if m:
+                    eid = m.group(1)
+            title = f"视频 {eid}" if eid else f"作品 {len(entries) + 1}"
+        entries.append({
+            "index": len(entries) + 1,
+            "title": title[:120],
+            "duration": e.get("duration"),
+            "url": entry_url,
+        })
+    if not entries:
+        raise UserError("主页里没有可下载的作品（可能为空、需要登录，或被站点风控拦截）")
+    label = hp.get("label") or "主页作品"
+    raw_title = str(raw.get("title") or raw.get("uploader") or raw.get("channel") or "").strip()
+    if not raw_title:
+        raw_title = label
+    elif raw_title.isdigit():
+        raw_title = f"{label} {raw_title}"
+    notice = ""
+    if hp.get("platform") == "bilibili":
+        notice = "B 站主页列表通过投稿接口获取，遇到风控时请先扫码登录 B 站。"
+    res = homepages.make_playlist_result(
+        platform=hp.get("platform") or "ytdlp",
+        label=label,
+        title=raw_title[:120],
+        entries=entries,
+        source_url=url,
+        limit=limit,
+        experimental=False,
+        notice=notice,
+    )
+    uploader = str(raw.get("uploader") or raw.get("channel") or "").strip()
+    if uploader:
+        res["info"]["uploader"] = uploader
+    thumb = str(raw.get("thumbnail") or "").strip()
+    if thumb:
+        res["info"]["thumbnail"] = thumb
+    return res
+
+
+def parse_homepage(url: str, hp: dict) -> dict:
+    platform = (hp or {}).get("platform") or ""
+    limit = _homepage_limit()
+    if platform in ("xiaohongshu", "douyin"):
+        return parse_profile_with_browser(url, hp, min(limit, 50))
+    if platform == "kuaishou":
+        raise UserError("快手主页批量暂不支持：当前 yt-dlp 解析引擎没有可用的快手解析器")
+    return _parse_homepage_ytdlp(url, hp, limit)
+
+
 def parse_any(raw_text: str, force_refresh: bool = False) -> dict:
     url = extract_url(raw_text)
     if not url:
         raise UserError("没识别到链接，请粘贴视频链接或者 App 的分享文案")
     if len(url) > 2048:
         raise UserError("链接太长了，请检查是否粘贴完整")
+    hp = homepages.detect_homepage(url)
+    if not hp and homepages.is_profile_short_url(url):
+        resolved = homepages.resolve_short_url(url)
+        if resolved and resolved != url:
+            hp2 = homepages.detect_homepage(resolved)
+            if hp2:
+                url, hp = resolved, hp2
+    if hp:
+        return parse_homepage(url, hp)
     if is_douyin_url(url):
         result = parse_douyin(url, force_refresh=force_refresh)
         return finish_media_session(result)
@@ -3519,6 +3913,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not raw.strip():
                     raise UserError("请先输入链接或分享文案")
                 res = parse_batch(raw)
+                self._json(200, {"ok": True, **res})
+                return
+            if path == "/api/homepage/login":
+                data = self._read_json()
+                res = open_homepage_login(str(data.get("platform") or ""))
                 self._json(200, {"ok": True, **res})
                 return
             if path == "/api/batch/start":
