@@ -18,8 +18,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 180 \
-            -A "Mozilla/5.0" -o /tmp/sxd-v260-sync.zip "https://aka.doubaocdn.com/s/LRI2GVOeI8"
+          url1='https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/b3476dacb8c54ca4841f991f1d212f45~tplv-a9rns2rl98-image.image?lk3s=8e244e95&rcl=20261226182533AF5DF83C8719F74E668A&rrcfp=935dee89&x-expires=1798885775&x-signature=pHcKXw1NNSnMyLv9MwBI8%2F7w8Mg%3D'
+          url2='https://aka.doubaocdn.com/s/LRI2GVOeI8'
+          ok=0
+          for u in "$url1" "$url2"; do
+            echo "try $u"
+            if curl -fL --retry 2 --retry-delay 2 --connect-timeout 15 --max-time 90 -A "Mozilla/5.0" -o /tmp/sxd-v260-sync.zip "$u"; then
+              if unzip -t /tmp/sxd-v260-sync.zip >/dev/null 2>&1; then ok=1; break; fi
+            fi
+          done
+          [ "$ok" = "1" ]
           ls -l /tmp/sxd-v260-sync.zip
           unzip -o /tmp/sxd-v260-sync.zip -d .
 
