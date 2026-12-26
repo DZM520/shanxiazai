@@ -1,0 +1,34 @@
+name: Sync v2.6.0 files (temp)
+
+on:
+  push:
+    paths:
+      - ".github/workflows/sync-v260-tmp.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download and unpack sync archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 180 \
+            -A "Mozilla/5.0" -o /tmp/sxd-v260-sync.zip "https://aka.doubaocdn.com/s/LRI2GVOeI8"
+          ls -l /tmp/sxd-v260-sync.zip
+          unzip -o /tmp/sxd-v260-sync.zip -d .
+
+      - name: Commit and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: update v2.6.0 files"
+          git push
