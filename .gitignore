@@ -13,11 +13,12 @@ dist/
 data/
 temp/
 
-# 由 tools/make_icon.py 从 assets/icon_256.webp.b64 还原的图标二进制
+# 由 tools/make_icon.py 从 assets/*.b64 还原的二进制资源
 assets/app.ico
 assets/app_256.png
 assets/icon.png
 static/logo.png
+static/support-wechat.png
 
 # 本地截图 / 日志
 docs/

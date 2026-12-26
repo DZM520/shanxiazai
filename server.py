@@ -4893,6 +4893,13 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self._send(204, b"", "image/x-icon")
                 return
+            if path == "/support-wechat.png":
+                qr = STATIC_DIR / "support-wechat.png"
+                if qr.is_file():
+                    self._send(200, qr.read_bytes(), "image/png")
+                else:
+                    self._send(404, b"", "text/plain; charset=utf-8")
+                return
             if path == "/api/health":
                 self._json(200, {
                     "ok": True, "app": APP_NAME, "version": VERSION,

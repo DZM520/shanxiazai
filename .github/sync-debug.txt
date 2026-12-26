@@ -1,0 +1,38 @@
+date=Sat Dec 26 10:48:06 UTC 2026
+try https://litter.catbox.moe/gxyxea.zip
+curl rc=0 size=181101
+Archive:  /tmp/sxd-v260-sync.zip
+    testing: .gitignore               OK
+    testing: README.md                OK
+    testing: requirements.txt         OK
+    testing: server.py                OK
+    testing: version.py               OK
+    testing: .github/workflows/release.yml   OK
+    testing: assets/readme/preview.jpg   OK
+    testing: assets/support_wechat.png.b64   OK
+    testing: static/index.html        OK
+    testing: tests/test_v260_features.py   OK
+    testing: tools/make_icon.py       OK
+    testing: tools/version_info.txt   OK
+No errors detected in compressed data of /tmp/sxd-v260-sync.zip.
+archive ok
+Archive:  /tmp/sxd-v260-sync.zip
+  inflating: ./.gitignore            
+  inflating: ./README.md             
+  inflating: ./requirements.txt      
+  inflating: ./server.py             
+  inflating: ./version.py            
+  inflating: ./.github/workflows/release.yml  
+  inflating: ./assets/readme/preview.jpg  
+  inflating: ./assets/support_wechat.png.b64  
+  inflating: ./static/index.html     
+  inflating: ./tests/test_v260_features.py  
+  inflating: ./tools/make_icon.py    
+  inflating: ./tools/version_info.txt  
+unzip rc=0
+version=# -*- coding: utf-8 -*-
+"""应用版本唯一来源：server / app / 打包脚本 / GitHub Actions 都从这里读。"""
+APP_NAME = "闪下载"
+VERSION = "2.6.0"
+APP_REPO = "huuohuo/shanxiazai"
+download-step-end rc=0

@@ -25,9 +25,9 @@
 
 | 端 | 安装包 | 适用 | 说明 |
 | --- | --- | --- | --- |
-| Windows | [ShanXiaZai-2.5.0-win-x64.zip](https://github.com/huuohuo/shanxiazai/releases/download/v2.5.0/ShanXiaZai-2.5.0-win-x64.zip) | Windows 10 / 11 64 位 | 免安装 onedir 压缩包，解压到任意目录后运行 `闪下载.exe`，自带运行环境，保存目录可在应用内自选 |
+| Windows | [ShanXiaZai-2.6.0-win-x64.zip](https://github.com/huuohuo/shanxiazai/releases/download/v2.6.0/ShanXiaZai-2.6.0-win-x64.zip) | Windows 10 / 11 64 位 | 免安装 onedir 压缩包，解压到任意目录后运行 `闪下载.exe`，自带运行环境，保存目录可在应用内自选 |
 
-- **SHA-256 校验**：<https://github.com/huuohuo/shanxiazai/releases/download/v2.5.0/ShanXiaZai-2.5.0-win-x64.zip.sha256.txt>
+- **SHA-256 校验**：<https://github.com/huuohuo/shanxiazai/releases/download/v2.6.0/ShanXiaZai-2.6.0-win-x64.zip.sha256.txt>
 - **全部版本**：<https://github.com/huuohuo/shanxiazai/releases>
 - 系统需要 Windows 10 / 11 64 位、WebView2 Runtime 与 Edge（Windows 11 自带；Windows 10 通常已随系统或 Edge 安装）；源码运行另需 Python 3.11+（开发使用 3.13）。
 - 覆盖升级时保留 `%LOCALAPPDATA%\ShanXiaZai\data` 里的设置、任务与 B 站登录态。
@@ -68,7 +68,7 @@
 | 抖音高画质 | 先走移动端轻量接口（4 秒超时），失败再回退本机 Edge 无头模式（8 秒超时），仍失败则回退免登录三档并提示原因，可点「重试高画质」。H.265 / HEVC 会提示旧版 Windows 需装 HEVC 视频扩展，或用 PotPlayer / VLC 播放。 |
 | 缓存清理 | 设置 → 下载显示临时文件 / 缩略图 / 更新包占用，可一键清理无主临时目录、无主缩略图与旧更新包；保留暂停 / 失败任务的 `.part`、当前更新包与日志；另可一键打开数据目录。 |
 | 更新 | 安装版应用内检查 / 下载 / SHA256 校验 / 重启并替换更新；yt-dlp 可在设置中在线检查并热加载更新（华为云 / 清华镜像优先，回退 PyPI）。 |
-| 桌面体验 | 单实例、关闭保护、任务完成系统通知、可选最小化到系统托盘（下次启动生效）、剪贴板监听自动填入链接、运行日志查看器（设置 → 关于与更新 → 查看日志）。 |
+| 桌面体验 | 单实例、关闭保护、任务完成系统通知、可选最小化到系统托盘（下次启动生效）、剪贴板监听自动填入链接、运行日志查看器（设置 → 关于与更新 → 查看 / 复制日志）。 |
 
 ## 清晰度与码率
 
@@ -78,15 +78,15 @@
 
 ## 内存与功耗
 
-以下为 Windows 11、i7-13700HX（16 核 24 线程）、32 GB 内存下，v2.5.0 安装版启动后空闲约 1–2 分钟时的实测数据（统计「闪下载.exe + 6 个 WebView2 子进程」共 7 个进程）：
+以下为 Windows 11、i7-13700HX（16 核 24 线程）、32 GB 内存下，v2.6.0 安装版启动后空闲约 2 分钟时的实测数据（统计「闪下载.exe + 5 个 WebView2 子进程」共 6 个进程）：
 
 | 指标 | 空闲实测 |
 | --- | --- |
-| 内存工作集合计 | 约 480–490 MB（20 秒采样均值 479 MB，波动 471–485 MB） |
-| 私有内存合计 | 约 303–306 MB |
-| 进程拆分 | `闪下载.exe` 约 128 MB 工作集 / 86 MB 私有；WebView2 子进程合计约 361 MB 工作集 / 221 MB 私有 |
-| CPU（20 秒采样） | 平均 0.06%（24 逻辑核口径，约 0.015 个逻辑核） |
-| GPU（10 秒采样） | 平均约 0.03%，静止在首页时无持续图形计算 |
+| 内存工作集合计 | 约 474 MB（12 秒采样均值 474.4 MB，波动 474.1–474.5 MB） |
+| 私有内存合计 | 约 295 MB（均值 295.2 MB，波动 294.9–295.3 MB） |
+| 进程拆分 | `闪下载.exe` 约 130 MB 工作集 / 85 MB 私有；WebView2 子进程合计约 344 MB 工作集 / 210 MB 私有 |
+| CPU（14 秒采样） | 平均 0.05%（24 逻辑核口径，约 0.012 个逻辑核） |
+| GPU（8 秒采样） | 平均约 0.03%（各 GPU Engine 实例合计），静止在首页时无持续图形计算 |
 | 整机功耗 | 空闲时 CPU / GPU 接近 0，按系统空闲基线运行；未接外置功率计，不标具体瓦数 |
 
 - 解析、抓取主页、批量下载与 MP3 转码时，CPU、网络和磁盘会短时上升，停止操作后回落；空闲占用主要来自 WebView2 与本地 Python 服务。
@@ -96,6 +96,7 @@
 
 | 版本 | 主要更新 |
 | --- | --- |
+| v2.6.0 | 运行日志弹窗新增「复制日志」按钮；更新首页预览图与空闲内存 / CPU / GPU 实测数据；补充首次克隆后静态资源还原说明（83 个单测） |
 | v2.5.0 | 合集 / 主页清单逐条勾选、全选与入队后自动去勾；批量默认画质预设（最高 / 1080P / 720P）；Edge / Chrome / Firefox 浏览器 Cookie 登录态；缓存占用统计与安全清理 |
 | v2.4.0 | 快手单条无水印解析；合集 / 主页自动子文件夹与文件名模板；已下载档案与重复下载提示；主页抓取与合集入队异步进度、取消与失败重试；拖入 TXT 批量导入；安装版应用内更新与 SHA256 校验 |
 | v2.3.0 | 主页批量：B 站 UP 主 / 合集 / 收藏夹、YouTube 频道 / 播放列表等 yt-dlp 原生列表，以及登录后无头 Edge 抓取小红书 / 抖音主页（实验性，前 50 条）；B 站风控、未登录等情况给出中文提示与登录入口 |
@@ -140,7 +141,7 @@
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 2) 图标二进制未入库，首次克隆后先还原（assets/app.ico、static/logo.png 等）
+# 2) 图标与静态图片二进制未入库，首次克隆后先还原（assets/app.ico、static/logo.png 等）
 .\.venv\Scripts\python.exe tools\make_icon.py
 
 # 3) 开发模式打开桌面窗口
@@ -149,7 +150,7 @@ python -m venv .venv
 # 只跑本地服务：http://127.0.0.1:8765
 .\.venv\Scripts\python.exe server.py --no-browser
 
-# 4) 运行全部单测（当前 78 个）
+# 4) 运行全部单测（当前 83 个）
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
 # 5) 打包 onedir 版本（产物在 dist\闪下载）
@@ -159,7 +160,7 @@ python -m venv .venv
 - 打包产物在 `dist\闪下载\`，可整体复制到任意目录运行（例如 `E:\AppStoreDownload\闪下载\闪下载.exe`），不绑定安装路径。
 - 发布流程：更新 `version.py` 与 `tools\version_info.txt` 后，修改 `.github\release-trigger` 并推送到 `main`；GitHub Actions 会运行全部单测、打包 `ShanXiaZai-<版本>-win-x64.zip`、生成 `.sha256.txt`，并创建 / 更新对应 tag 的 Release。测试失败时不会发布。
 - 版本号唯一来源：根目录 `version.py` 的 `VERSION`；`server.py`、前端页头页脚、Windows 文件属性（`tools\version_info.txt`）与发布产物统一跟随。
-- 测试：`tests\` 当前 78 个用例，覆盖续传 / 批量 / 合集 / Cookie / 缓存清理 / 更新与桌面 API 契约等，发布前由 CI 全量执行。
+- 测试：`tests\` 当前 83 个用例，覆盖续传 / 批量 / 合集 / Cookie / 缓存清理 / 日志复制 / 静态资源 / 更新与桌面 API 契约等，发布前由 CI 全量执行。
 - 应用内「检查应用更新」读取 GitHub 最新 Release，与当前版本比较；安装版支持下载更新、SHA256 校验与重启替换，开发模式提供 GitHub 下载入口。
 
 ## 目录结构
@@ -170,9 +171,9 @@ video-downloader\
 ├─ server.py           后端（解析、队列、暂停续传、设置、B 站扫码登录、yt-dlp 热更新、主页批量、本地 HTTP API）
 ├─ homepages.py        主页 / 频道 / 播放列表链接识别、作品条目整理与结果构造
 ├─ version.py          版本与仓库信息的单一来源
-├─ static\index.html   前端（单文件内联 CSS / JS）
-├─ assets\             应用图标与 README 预览图（assets\readme\）
-├─ tests\              单元测试（unittest，78 个用例）
+├─ static\index.html   前端（单文件内联 CSS / JS；静态图片由 make_icon.py 从 b64 还原）
+├─ assets\             应用图标、静态资源 b64 源文件与 README 预览图（assets\readme\）
+├─ tests\              单元测试（unittest，83 个用例）
 ├─ tools\              图标生成与 Windows 版本信息脚本
 ├─ 闪下载.spec         PyInstaller 打包配置
 └─ .github\            GitHub Actions 测试门禁与 Release 自动构建
