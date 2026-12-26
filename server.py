@@ -8,8 +8,8 @@
 - Douyin_TikTok_Download_API：分享文案里提取链接、抖音无水印/图集解析思路
 - BiliDown / Bili23-Downloader：B 站多 P 列表、字幕、弹幕下载
 - KS-Downloader：快手作品解析、已下载档案防重复、按作者归档与自定义文件名模板
-- Tartube：下载档案库；Open Video Downloader：合集独立子文件夹与批量导入
-- YTDLnis：批量任务进度、取消与失败项重试
+- Tartube：下载档案库；Open Video Downloader：合集独立子文件夹、清单勾选与浏览器 Cookie
+- YTDLnis：批量任务进度、取消、失败项重试与缓存清理
 """
 from __future__ import annotations
 
@@ -319,6 +319,8 @@ _settings = {
     "download_dir": default_download_dir(),
     "concurrency": 2,
     "cookies_file": "",
+    "cookies_from_browser": "",
+    "batch_quality": "best",
     "batch_links": 10,
     "batch_items": 24,
     "playlist_jobs": 30,
@@ -333,6 +335,8 @@ _settings = {
 }
 
 DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+COOKIE_BROWSERS = ("edge", "chrome", "firefox")
+BATCH_QUALITY_LIMITS = {"best": 0, "1080": 1080, "720": 720}
 
 
 def _apply_proxy(proxy: str) -> None:
@@ -363,6 +367,12 @@ def load_settings() -> None:
                     cf = raw.get("cookies_file")
                     if isinstance(cf, str):
                         _settings["cookies_file"] = cf.strip()
+                    cb = raw.get("cookies_from_browser")
+                    if isinstance(cb, str) and cb.strip().lower() in ("",) + COOKIE_BROWSERS:
+                        _settings["cookies_from_browser"] = cb.strip().lower()
+                    bq = raw.get("batch_quality")
+                    if isinstance(bq, str) and bq.strip().lower() in BATCH_QUALITY_LIMITS:
+                        _settings["batch_quality"] = bq.strip().lower()
                     for key, lo, hi in (
                         ("batch_links", 1, 50),
                         ("batch_items", 1, 100),
@@ -422,6 +432,8 @@ def public_settings() -> dict:
         "download_dir": s["download_dir"],
         "concurrency": s["concurrency"],
         "cookies_file": s["cookies_file"],
+        "cookies_from_browser": s["cookies_from_browser"],
+        "batch_quality": s["batch_quality"],
         "batch_links": s["batch_links"],
         "batch_items": s["batch_items"],
         "playlist_jobs": s["playlist_jobs"],
@@ -477,6 +489,16 @@ def update_settings(payload: dict) -> dict:
                     raise UserError("cookies.txt 文件不存在，请检查路径")
                 cf = str(cp)
             updated["cookies_file"] = cf
+        if "cookies_from_browser" in payload:
+            cb = str(payload.get("cookies_from_browser") or "").strip().lower()
+            if cb and cb not in COOKIE_BROWSERS:
+                raise UserError("不支持的浏览器 Cookie 来源")
+            updated["cookies_from_browser"] = cb
+        if "batch_quality" in payload:
+            bq = str(payload.get("batch_quality") or "").strip().lower()
+            if bq not in BATCH_QUALITY_LIMITS:
+                raise UserError("批量默认画质无效")
+            updated["batch_quality"] = bq
         for key, label, lo, hi in (
             ("batch_links", "单次批量链接数", 1, 50),
             ("batch_items", "单次批量结果数", 1, 100),
@@ -2735,6 +2757,22 @@ def _effective_cookie_file() -> str:
     return ""
 
 
+def _apply_ytdlp_cookie_opts(opts: dict) -> dict:
+    """Cookies 优先级：用户指定的 cookies.txt > 浏览器 Cookie > B 站扫码登录 Cookie。"""
+    s = get_settings()
+    cf = (s.get("cookies_file") or "").strip()
+    if cf and Path(cf).expanduser().is_file():
+        opts["cookiefile"] = str(Path(cf).expanduser())
+        return opts
+    browser = (s.get("cookies_from_browser") or "").strip().lower()
+    if browser in COOKIE_BROWSERS:
+        opts["cookiesfrombrowser"] = (browser, None, None, None)
+        return opts
+    if BILI_COOKIE_FILE.is_file():
+        opts["cookiefile"] = str(BILI_COOKIE_FILE)
+    return opts
+
+
 def _base_ytdlp_opts() -> dict:
     opts = {
         "quiet": True,
@@ -2747,9 +2785,7 @@ def _base_ytdlp_opts() -> dict:
         "retries": 2,
         "noprogress": True,
     }
-    cf = _effective_cookie_file()
-    if cf:
-        opts["cookiefile"] = cf
+    _apply_ytdlp_cookie_opts(opts)
     s = get_settings()
     if s.get("proxy"):
         opts["proxy"] = s["proxy"]
@@ -3974,8 +4010,7 @@ def add_playlist_jobs(entries, folder: str = "", skip_downloaded: bool = True, p
             res = parse_any(e["url"])
             if res.get("kind") == "playlist":
                 raise UserError("暂不支持嵌套合集")
-            opts = [o for o in (res.get("options") or []) if o.get("kind") == "video"]
-            rec = next((o for o in opts if o.get("recommended")), opts[0] if opts else None)
+            rec = pick_batch_video_option(res.get("options") or [])
             if not rec:
                 raise UserError("没有可下载的视频画质")
             job = add_job(res["sid"], rec["id"], folder=folder, playlist_index=e.get("index"))
@@ -3988,6 +4023,37 @@ def add_playlist_jobs(entries, folder: str = "", skip_downloaded: bool = True, p
             progress_cb(pos + 1, total, e["title"], outcome)
     return {"added": added, "failed": failed, "skipped": skipped, "total": total, "truncated": truncated,
             "cancelled": cancelled}
+
+
+def _option_height(opt: dict) -> int:
+    try:
+        h = int((opt or {}).get("height") or 0)
+        if h > 0:
+            return h
+    except Exception:
+        pass
+    m = re.match(r"^\s*(\d{3,4})\s*[Pp]", str((opt or {}).get("label") or ""))
+    return int(m.group(1)) if m else 0
+
+
+def pick_batch_video_option(options, preset: str = None) -> dict | None:
+    """按批量默认画质选视频档：best 用推荐档；1080/720 选不超过上限的最高档。"""
+    vids = [o for o in (options or []) if isinstance(o, dict) and o.get("kind") == "video"]
+    if not vids:
+        return None
+    if preset is None:
+        preset = get_settings().get("batch_quality") or "best"
+    limit = BATCH_QUALITY_LIMITS.get(str(preset).strip().lower(), 0)
+    if limit:
+        under = []
+        for o in vids:
+            h = _option_height(o)
+            if 0 < h <= limit:
+                under.append((h, o))
+        if under:
+            best_h = max(h for h, _ in under)
+            return next(o for h, o in under if h == best_h)
+    return next((o for o in vids if o.get("recommended")), vids[0])
 
 
 def _pick_retry_option(data_opts: list, old_opt: dict):
@@ -4515,9 +4581,7 @@ def run_ytdlp_job(job_id: str, payload: dict, cancel_event: threading.Event):
     }
     if FFMPEG_EXE:
         opts["ffmpeg_location"] = FFMPEG_EXE
-    cf = _effective_cookie_file()
-    if cf:
-        opts["cookiefile"] = cf
+    _apply_ytdlp_cookie_opts(opts)
     s = get_settings()
     if s.get("proxy"):
         opts["proxy"] = s["proxy"]
@@ -4849,6 +4913,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/logs":
                 self._json(200, {"ok": True, **read_app_logs()})
                 return
+            if path == "/api/storage":
+                self._json(200, {"ok": True, **storage_summary()})
+                return
             if path == "/api/clipboard":
                 self._json(200, {"ok": True, "text": read_clipboard_text()})
                 return
@@ -5010,6 +5077,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/archive/clear":
                 self._read_json()
                 self._json(200, {"ok": True, "removed": clear_download_archive()})
+                return
+            if path == "/api/storage/clean":
+                self._read_json()
+                self._json(200, {"ok": True, **cleanup_cache_safely()})
+                return
+            if path == "/api/open-data-dir":
+                self._read_json()
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                _open_folder(DATA_DIR)
+                self._json(200, {"ok": True})
                 return
             if path == "/api/bili/qr/start":
                 self._read_json()
@@ -5372,6 +5449,84 @@ def cleanup_orphan_temps() -> None:
                     pass
     except Exception:
         pass
+
+
+def _path_usage(path: Path) -> tuple[int, int]:
+    total = 0
+    files = 0
+    try:
+        if path.is_file():
+            return path.stat().st_size, 1
+        if not path.is_dir():
+            return 0, 0
+        for dp, _dns, fns in os.walk(path):
+            for fn in fns:
+                try:
+                    total += os.stat(os.path.join(dp, fn)).st_size
+                    files += 1
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total, files
+
+
+def storage_summary() -> dict:
+    temp_bytes, temp_files = _path_usage(TEMP_DIR)
+    thumb_bytes, thumb_files = _path_usage(THUMB_DIR)
+    update_bytes, update_files = _path_usage(UPDATE_DIR)
+    total_bytes = temp_bytes + thumb_bytes + update_bytes
+    return {
+        "data_dir": str(DATA_DIR),
+        "temp_dir": str(TEMP_DIR),
+        "temp_bytes": temp_bytes, "temp_files": temp_files,
+        "thumb_bytes": thumb_bytes, "thumb_files": thumb_files,
+        "update_bytes": update_bytes, "update_files": update_files,
+        "total_bytes": total_bytes, "total_files": temp_files + thumb_files + update_files,
+    }
+
+
+def cleanup_cache_safely() -> dict:
+    """清理无主临时目录/缩略图与旧更新包；保留活动或可续传任务、现用缩略图和当前更新包。"""
+    before = storage_summary()
+    cleanup_orphan_temps()
+    with _jobs_lock:
+        keep_ids = {j["id"] for j in _jobs if isinstance(j, dict) and j.get("id")}
+    try:
+        if THUMB_DIR.is_dir():
+            for p in THUMB_DIR.iterdir():
+                if p.is_file() and p.stem not in keep_ids:
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+    except OSError:
+        pass
+    keep_update = set()
+    try:
+        task = _update_task or {}
+        if task.get("status") in ("downloading", "verifying", "ready", "applying") and task.get("path"):
+            ap = Path(task["path"])
+            keep_update = {ap.name, ap.name + ".part"}
+    except Exception:
+        keep_update = set()
+    try:
+        if UPDATE_DIR.is_dir():
+            for p in UPDATE_DIR.iterdir():
+                if p.is_file() and p.name not in keep_update and p.suffix.lower() in (".zip", ".part"):
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+    except OSError:
+        pass
+    after = storage_summary()
+    return {
+        "freed_bytes": max(0, int(before["total_bytes"]) - int(after["total_bytes"])),
+        "before_bytes": before["total_bytes"],
+        "after_bytes": after["total_bytes"],
+        "storage": after,
+    }
 
 
 class ApiServer(ThreadingHTTPServer):
