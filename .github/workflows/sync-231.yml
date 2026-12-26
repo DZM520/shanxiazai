@@ -1,0 +1,30 @@
+name: Sync v2.3.1 files
+
+on:
+  push:
+    paths:
+      - ".github/workflows/sync-231.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply files
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\sync231b.zip"
+          Invoke-WebRequest -Uri "https://aka.doubaocdn.com/s/Z5OILXhlVe" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\sync_stage" -Force
+          Copy-Item -Path "$env:RUNNER_TEMP\sync_stage\*" -Destination . -Recurse -Force
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { Write-Host "No changes"; exit 0 }
+          git commit -m "chore: v2.3.1 UI simplification and README"
+          git push
